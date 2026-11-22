@@ -39,12 +39,57 @@ final class StyleTest extends TestCase
             'heading' => ['heading'],
             'label' => ['label'],
             'muted' => ['muted'],
+            'reasoning' => ['reasoning'],
+            'result' => ['result'],
+            'added' => ['added'],
+            'removed' => ['removed'],
             'identifier' => ['identifier'],
             'pass' => ['pass'],
             'warn' => ['warn'],
             'fail' => ['fail'],
             'alert' => ['alert'],
         ];
+    }
+
+    /**
+     * The hierarchy the session's output is read by: reasoning is the quietest
+     * thing on the screen, the answer is the loudest, and the scaffolding in
+     * between is neither. Asserted as three different weights rather than as
+     * three particular colours — which codes they are is this class's business,
+     * but a palette in which the thinking and the answer looked the same would
+     * have lost the point of having them.
+     */
+    #[Test]
+    public function reasoning_the_answer_and_the_scaffolding_read_differently(): void
+    {
+        $style = Style::coloured();
+
+        $weights = [
+            $style->reasoning('thinking'),
+            $style->result('thinking'),
+            $style->muted('thinking'),
+        ];
+
+        self::assertCount(3, array_unique($weights));
+
+        foreach ($weights as $weight) {
+            self::assertSame('thinking', self::withoutSequences($weight));
+        }
+    }
+
+    /**
+     * The two halves of a change, which a reader knows by their colour before
+     * they have read the line.
+     */
+    #[Test]
+    public function the_sides_of_a_diff_read_differently(): void
+    {
+        $style = Style::coloured();
+
+        self::assertNotSame(
+            $style->added("+ return \$query->whereIn('status', \$status);"),
+            $style->removed("+ return \$query->whereIn('status', \$status);"),
+        );
     }
 
     #[Test]

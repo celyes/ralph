@@ -8,6 +8,7 @@ use Celyes\RalphPhp\Log\Activity;
 use Celyes\RalphPhp\Log\OutputSink;
 use Celyes\RalphPhp\Log\OutputStream;
 use Celyes\RalphPhp\Log\StreamFilter;
+use Celyes\RalphPhp\Support\Diff;
 use Celyes\RalphPhp\Support\Excerpt;
 use JsonException;
 
@@ -67,7 +68,8 @@ use JsonException;
  * is more than a run which asked for less wants on its terminal. So each moment
  * worth a line is reported as a fact as well as written as one
  * ({@see \Celyes\RalphPhp\Log\Activity}): the session opening, the model
- * thinking, each message, each call, each result, how it ended. Nothing is
+ * thinking and what it thought, each message, each call, the code a call
+ * changes, each result, how it ended. Nothing is
  * decided here about which destination wants which — a sink that has no use for
  * a fact ignores it, and the quiet terminal's choice of how much to show is
  * made where that line is composed ({@see \Celyes\RalphPhp\Log\ActivitySink}).
@@ -527,7 +529,11 @@ final class ClaudeStream implements StreamFilter
      * the real CLI: the session's model and id when it starts, an API error
      * while it is being retried, the message as it is written, each tool call
      * with its subject, each result in one line, and a closing summary with the
-     * turns, the duration and the cost. Anything else is not shown — the feed
+     * turns, the duration and the cost. One shape is this package's own: a call
+     * that changes code is followed by the diff of the change
+     * ({@see self::changing()}), because a loop's reader is watching their own
+     * checkout being edited and a file name is not an account of that. Anything
+     * else is not shown — the feed
      * carries bookkeeping a watcher has no use for, and an event type this
      * version of the CLI did not have is better left out than guessed at.
      *
@@ -561,11 +567,28 @@ final class ClaudeStream implements StreamFilter
                     continue;
                 }
 
+                // The reasoning, once the message carrying it has arrived. Not
+                // written out: a stream with partial messages on has already
+                // put the words on this line as they were produced
+                // ({@see self::renderDelta()}), and this is the same reasoning
+                // named as a fact so that a quiet terminal can show it in its
+                // own weight.
+                if (self::typeOf($block) === 'thinking') {
+                    $thought = self::textOf($block, 'thinking') ?? '';
+
+                    if (trim($thought) !== '') {
+                        $this->report(Activity::thinking($thought));
+                    }
+
+                    continue;
+                }
+
                 if (self::typeOf($block) === 'tool_use') {
                     $tool = self::textOf($block, 'name') ?? 'tool';
 
                     $this->writeLine(sprintf('⏺ %s(%s)', $tool, self::subject($block)));
                     $this->report(self::calling($tool, $block));
+                    $this->changing($block);
                 }
             }
 
@@ -819,6 +842,59 @@ final class ClaudeStream implements StreamFilter
         }
 
         return Excerpt::of(self::flatten((string) json_encode($input)), self::SUBJECT_WIDTH);
+    }
+
+    /**
+     * The code a call is changing, under the line that announced the call.
+     *
+     * An edit is the half of a session that a reader of the loop's output most
+     * wants to see and the hardest to see from a call line: `⏺ Edit(src/x.php)`
+     * says which file and nothing about what happened to it. So the call's own
+     * input is read back into a diff and shown — in the stream as marked lines,
+     * because that reaches the attempt's log and a log is read without colour,
+     * and as a fact as well, so a terminal can show the change in the diff's own
+     * red and green ({@see \Celyes\RalphPhp\Log\ActivitySink}).
+     *
+     * A call that is not changing code has no diff and costs nothing here, which
+     * is most calls ({@see \Celyes\RalphPhp\Support\Diff}).
+     *
+     * @param array<string, mixed> $block
+     */
+    private function changing(array $block): void
+    {
+        $input = self::objectOf($block, 'input');
+        $lines = Diff::of($input);
+
+        if ($lines === []) {
+            return;
+        }
+
+        foreach ($lines as $line) {
+            $this->writeLine('  ' . $line);
+        }
+
+        $this->report(Activity::change(self::pathOf($input), implode("\n", $lines)));
+    }
+
+    /**
+     * The file a call is changing, as the call named it.
+     *
+     * Empty when it named none: the diff is the subject here, and a destination
+     * that wants a path has the call line above it either way.
+     *
+     * @param array<string, mixed> $input
+     */
+    private static function pathOf(array $input): string
+    {
+        foreach (['file_path', 'notebook_path', 'path'] as $field) {
+            $path = self::textOf($input, $field);
+
+            if ($path !== null && trim($path) !== '') {
+                return $path;
+            }
+        }
+
+        return '';
     }
 
     /**

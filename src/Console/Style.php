@@ -13,9 +13,17 @@ use Celyes\RalphPhp\State\StopKind;
  * A run can take an hour and print a thousand lines of somebody else's output
  * in the middle of it, so the few lines that are Ralph PHP's own have to be
  * findable at a glance: which task is being worked on, whether a check passed,
- * which words are a label and which are the answer. That is all this does —
- * nine named intentions over the ordinary SGR codes, and one switch that turns
+ * which words are a label and which are the answer. That is all this does — a
+ * dozen named intentions over the ordinary SGR codes, and one switch that turns
  * every one of them into the identity function.
+ *
+ * **The intentions are a hierarchy, not a set of colours.** The output of a run
+ * is mostly somebody else's session, and what makes it readable is that the
+ * weight of a line says how much of a reader's attention it is asking for:
+ * {@see self::reasoning()} for the thinking a watcher is glad to see and is not
+ * waiting for, {@see self::result()} for the few lines that are what they are
+ * waiting for, and the dimmed pair in between for the scaffolding that holds
+ * them. A call site picks the intention; this class owns what it looks like.
  *
  * **Plain is the same text, byte for byte.** When colour is off every method
  * returns its argument unchanged, which is what makes it safe to style at the
@@ -48,6 +56,8 @@ final class Style
     private const string GREEN = '32';
     private const string YELLOW = '33';
     private const string CYAN = '36';
+    private const string GREY = '90';
+    private const string WHITE = '97';
 
     private function __construct(private readonly bool $enabled)
     {
@@ -121,6 +131,57 @@ final class Style
     public function muted(string $text): string
     {
         return $this->wrap(self::DIM, $text);
+    }
+
+    /**
+     * The model's own reasoning, while it is reasoning.
+     *
+     * Light grey, which is the whole intention: a watcher is glad to see what
+     * the agent is weighing and is not waiting for it, so it reads as the
+     * quietest thing on the screen without disappearing into the background the
+     * way {@see self::muted()} does. The two are deliberately different weights
+     * — a dimmed label belongs to a line whose value is the point, and reasoning
+     * is a paragraph of its own that a reader should be able to skip at a
+     * glance.
+     */
+    public function reasoning(string $text): string
+    {
+        return $this->wrap(self::GREY, $text);
+    }
+
+    /**
+     * The answer: what the agent actually concluded, and what a call came back
+     * with.
+     *
+     * The brightest text the package writes, and the counterweight to
+     * {@see self::reasoning()}. A session is minutes of reasoning, calls and
+     * bookkeeping around a few lines that are the result of it, and those lines
+     * are the ones a person is reading the output for.
+     */
+    public function result(string $text): string
+    {
+        return $this->wrap(self::WHITE, $text);
+    }
+
+    /**
+     * A line of code the agent is adding.
+     *
+     * The diff convention, and its own name rather than {@see self::pass()}: a
+     * `+` line is not a good outcome, it is one half of a change, and a later
+     * decision about how a passing check reads should not silently repaint
+     * everybody's code.
+     */
+    public function added(string $text): string
+    {
+        return $this->wrap(self::GREEN, $text);
+    }
+
+    /**
+     * A line of code the agent is removing.
+     */
+    public function removed(string $text): string
+    {
+        return $this->wrap(self::RED, $text);
     }
 
     /**

@@ -838,6 +838,119 @@ final class ClaudeStreamTest extends TestCase
     }
 
     /**
+     * A call that changes code says what it changed, which a file name does
+     * not: the loop is editing the reader's own checkout, and the lines that
+     * went and came are what they would want in a review.
+     */
+    #[Test]
+    public function an_edit_is_followed_by_the_code_it_changes(): void
+    {
+        $sink = new RecordingSink();
+        $stream = ClaudeStream::rendering($sink);
+
+        $stream->write(OutputStream::Standard, self::line([
+            'type' => 'assistant',
+            'message' => ['content' => [[
+                'type' => 'tool_use',
+                'name' => 'Edit',
+                'input' => [
+                    'file_path' => 'src/Import.php',
+                    'old_string' => '    private int $tries = 1;',
+                    'new_string' => '    private int $tries = 3;',
+                ],
+            ]]],
+        ]));
+
+        self::assertSame(
+            "⏺ Edit(src/Import.php)\n"
+            . "  -     private int \$tries = 1;\n"
+            . "  +     private int \$tries = 3;\n",
+            $sink->textOf(OutputStream::Standard),
+        );
+
+        $changes = $sink->activitiesOf(ActivityKind::Change);
+
+        self::assertCount(1, $changes);
+        self::assertSame('src/Import.php', $changes[0]->name());
+        self::assertSame(
+            "-     private int \$tries = 1;\n+     private int \$tries = 3;",
+            $changes[0]->text(),
+        );
+
+        // The call itself is still reported: the diff is said as well as the
+        // call, not instead of it.
+        self::assertSame(['src/Import.php'], $sink->activityTextOf(ActivityKind::ToolCall));
+    }
+
+    /**
+     * And a call that is not changing code is the one line it always was. The
+     * input is a model's, so the reading has to be sure rather than hopeful.
+     */
+    #[Test]
+    public function a_call_that_changes_nothing_is_not_given_a_diff(): void
+    {
+        $sink = new RecordingSink();
+        $stream = ClaudeStream::rendering($sink);
+
+        $stream->write(OutputStream::Standard, self::line([
+            'type' => 'assistant',
+            'message' => ['content' => [
+                ['type' => 'tool_use', 'name' => 'Read', 'input' => ['file_path' => 'src/Import.php']],
+                ['type' => 'tool_use', 'name' => 'Grep', 'input' => ['pattern' => 'tries', 'path' => 'src']],
+            ]],
+        ]));
+
+        self::assertSame(
+            "⏺ Read(src/Import.php)\n⏺ Grep(tries)\n",
+            $sink->textOf(OutputStream::Standard),
+        );
+        self::assertSame([], $sink->activitiesOf(ActivityKind::Change));
+    }
+
+    /**
+     * The reasoning is reported when the message carrying it arrives, so that a
+     * terminal can show it in its own weight — and it is not written out a
+     * second time, because the stream has already carried the words as they
+     * were produced.
+     */
+    #[Test]
+    public function the_reasoning_is_reported_once_the_message_carries_it(): void
+    {
+        $sink = new RecordingSink();
+        $stream = ClaudeStream::rendering($sink);
+
+        $stream->write(OutputStream::Standard, self::line([
+            'type' => 'assistant',
+            'message' => ['content' => [
+                ['type' => 'thinking', 'thinking' => 'Which file declares the filter?', 'signature' => 'abc'],
+                ['type' => 'text', 'text' => 'The request declares it.'],
+            ]],
+        ]));
+
+        self::assertSame(['Which file declares the filter?'], $sink->activityTextOf(ActivityKind::Thinking));
+        self::assertSame(['The request declares it.'], $sink->activityTextOf(ActivityKind::Response));
+        self::assertSame('', $sink->textOf(OutputStream::Standard));
+    }
+
+    /**
+     * Reasoning a CLI does not expose the words of is the fact alone, which is
+     * what {@see \Celyes\RalphPhp\Log\ActivityKind::Thinking} is for.
+     */
+    #[Test]
+    public function reasoning_without_words_is_not_reported_as_reasoning(): void
+    {
+        $sink = new RecordingSink();
+        $stream = ClaudeStream::rendering($sink);
+
+        $stream->write(OutputStream::Standard, self::line([
+            'type' => 'assistant',
+            'message' => ['content' => [['type' => 'thinking', 'thinking' => "  \n "]]],
+        ]));
+
+        self::assertSame([], $sink->activitiesOf(ActivityKind::Thinking));
+    }
+
+    /**
      * An activity composed upstream of the filter passes through it untouched:
      * a filter is a thing that can be put in front of a sink without changing
      * what reaches it.

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Celyes\RalphPhp\Tests\Log;
 
+use Celyes\RalphPhp\Console\ColourChoice;
 use Celyes\RalphPhp\Console\Verbosity;
 use Celyes\RalphPhp\Log\Activity;
 use Celyes\RalphPhp\Log\ActivitySink;
@@ -36,9 +37,9 @@ final class ActivitySinkTest extends TestCase
     }
 
     /**
-     * The fact rather than the reasoning: a watcher is asking whether anything
-     * is happening, and the words would be the wall of text a quiet run exists
-     * to avoid.
+     * The fact first and without the words: a watcher is asking whether
+     * anything is happening at all, and that answer should not wait for the
+     * paragraph.
      */
     #[Test]
     public function thinking_is_reported_as_the_fact_that_it_is_happening(): void
@@ -46,6 +47,62 @@ final class ActivitySinkTest extends TestCase
         $this->sink()->activity(Activity::thinking());
 
         self::assertStringContainsString('thinking', $this->terminal->standardOutput());
+    }
+
+    /**
+     * And then the reasoning itself, which is good to see.
+     */
+    #[Test]
+    public function the_reasoning_is_shown_when_the_words_arrive(): void
+    {
+        $this->sink()->activity(Activity::thinking("Which file declares the filter?\nThe request names it."));
+
+        $output = $this->terminal->standardOutput();
+
+        self::assertStringContainsString('Which file declares the filter?', $output);
+        self::assertStringContainsString('The request names it.', $output);
+    }
+
+    /**
+     * Quietly, though. The reasoning is not what a reader is waiting for, so it
+     * is the lightest thing on the screen and the answer is the brightest
+     * ({@see \Celyes\RalphPhp\Console\Style::reasoning()}).
+     */
+    #[Test]
+    public function the_reasoning_is_lighter_than_the_answer(): void
+    {
+        $terminal = new CapturingOutput();
+        $terminal->output()->useColour(ColourChoice::Always);
+
+        $sink = new ActivitySink($terminal->output());
+
+        $sink->activity(Activity::thinking('Which file declares the filter?'));
+        $sink->activity(Activity::response('The filter is declared in the request.'));
+
+        $output = $terminal->standardOutput();
+
+        $thought = self::sequenceBefore('Which file', $output);
+        $answer = self::sequenceBefore('The filter is declared', $output);
+
+        self::assertNotSame($thought, $answer);
+        self::assertNotSame('', $thought, 'the reasoning is styled rather than left as it came');
+        self::assertNotSame('', $answer, 'and so is the answer');
+    }
+
+    /**
+     * A model can reason for a page at a time, and a quiet run is not the place
+     * for it: past the limit the paragraph says there was more. The session's
+     * own stream is in the attempt's log in full either way.
+     */
+    #[Test]
+    public function a_very_long_block_of_reasoning_is_cut_short(): void
+    {
+        $this->sink()->activity(Activity::thinking(implode("\n", array_fill(0, 40, 'weighing it up'))));
+
+        $lines = explode("\n", trim($this->terminal->standardOutput()));
+
+        self::assertLessThan(20, count($lines));
+        self::assertStringContainsString('…', end($lines));
     }
 
     /**
@@ -207,6 +264,79 @@ final class ActivitySinkTest extends TestCase
     }
 
     /**
+     * What a call came back with is the answer to the question a reader is
+     * following the session with, so the glyph tying it to its call is dimmed
+     * and the text is not.
+     */
+    #[Test]
+    public function a_results_own_text_is_brighter_than_the_glyph_before_it(): void
+    {
+        $terminal = new CapturingOutput();
+        $terminal->output()->useColour(ColourChoice::Always);
+
+        (new ActivitySink($terminal->output()))->activity(Activity::toolResult('PASS  OrderFilterTest'));
+
+        $output = $terminal->standardOutput();
+
+        self::assertStringContainsString('⎿', $output);
+        self::assertStringContainsString('⎿ PASS  OrderFilterTest', self::withoutSequences($output));
+        self::assertNotSame(
+            self::sequenceBefore('⎿', $output),
+            self::sequenceBefore('PASS', $output),
+            'the glyph is scaffolding and the text is the answer',
+        );
+    }
+
+    /**
+     * An edit says which file in its call line and what happened to it here:
+     * the lines that went and the lines that came, which is the one
+     * presentation of a change every reader already knows.
+     */
+    #[Test]
+    public function a_change_is_shown_as_the_lines_that_went_and_came(): void
+    {
+        $sink = $this->sink();
+
+        $sink->activity(Activity::toolCall('Edit', 'src/app/Filters/OrderFilter.php'));
+        $sink->activity(Activity::change(
+            'src/app/Filters/OrderFilter.php',
+            "-         return \$query->where('status', \$status);\n+         return \$query->whereIn('status', \$status);",
+        ));
+
+        $output = $this->terminal->standardOutput();
+
+        self::assertStringContainsString("-         return \$query->where('status', \$status);", $output);
+        self::assertStringContainsString("+         return \$query->whereIn('status', \$status);", $output);
+
+        // Marked down the left rather than boxed: code padded to a box's width
+        // is code that no longer lines up.
+        self::assertStringContainsString('│', $output);
+        self::assertStringNotContainsString('╭', $output);
+    }
+
+    /**
+     * The two halves read differently before a word of either has been read.
+     */
+    #[Test]
+    public function the_two_halves_of_a_change_are_coloured_apart(): void
+    {
+        $terminal = new CapturingOutput();
+        $terminal->output()->useColour(ColourChoice::Always);
+
+        (new ActivitySink($terminal->output()))->activity(Activity::change(
+            'src/Import.php',
+            "- private int \$tries = 1;\n+ private int \$tries = 3;",
+        ));
+
+        $output = $terminal->standardOutput();
+
+        self::assertNotSame(
+            self::sequenceBefore('$tries = 1;', $output),
+            self::sequenceBefore('$tries = 3;', $output),
+        );
+    }
+
+    /**
      * How the session ended, and something that went wrong in it: both are
      * worth a line, and neither decides anything about the attempt.
      */
@@ -264,5 +394,29 @@ final class ActivitySinkTest extends TestCase
     private function sink(): ActivitySink
     {
         return new ActivitySink($this->terminal->output());
+    }
+
+    /**
+     * The styling in force where the given text begins.
+     *
+     * What a case about weight is actually asking: not which colour a line is,
+     * but whether two things a reader should tell apart were written in the same
+     * one. The last sequence opened before the text is the one it is wearing,
+     * since every one of them is closed by a reset ({@see Style}).
+     */
+    private static function sequenceBefore(string $needle, string $output): string
+    {
+        $at = mb_strpos($output, $needle);
+
+        self::assertNotFalse($at, sprintf('%s is not in the output at all', $needle));
+
+        preg_match_all('/\033\[[0-9;]*m/', mb_substr($output, 0, $at), $matches);
+
+        return $matches[0] === [] ? '' : (string) end($matches[0]);
+    }
+
+    private static function withoutSequences(string $text): string
+    {
+        return (string) preg_replace('/\033\[[0-9;]*m/', '', $text);
     }
 }
