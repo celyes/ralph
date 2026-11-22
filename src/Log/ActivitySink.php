@@ -23,8 +23,7 @@ use Celyes\RalphPhp\Support\Excerpt;
  * reading that file, and what it concluded.
  *
  * So the quiet run gets the session's *shape* rather than its transcript. One
- * line per tool call, one box per command, the agent's own messages as it
- * writes them, and nothing else:
+ * box per call, the agent's own messages as it writes them, and nothing else:
  *
  * ```
  *   claude sonnet-4-5 · session 1a2b3c4d
@@ -32,9 +31,13 @@ use Celyes\RalphPhp\Support\Excerpt;
  *   Which file declares the filter? The request names it, so start there.
  *   I'll start by reading the filter and the request it is declared in.
  *
- *   ⏺ Read(src/app/Filters/OrderFilter.php)
+ *   ╭─ Read ──────────────────────────────────────────────────────────────╮
+ *   │ src/app/Filters/OrderFilter.php                                     │
+ *   ╰─────────────────────────────────────────────────────────────────────╯
  *     ⎿ 1→<?php declare(strict_types=1); namespace App\Filters; …
- *   ⏺ Edit(src/app/Filters/OrderFilter.php)
+ *   ╭─ Edit ──────────────────────────────────────────────────────────────╮
+ *   │ src/app/Filters/OrderFilter.php                                     │
+ *   ╰─────────────────────────────────────────────────────────────────────╯
  *     │ - return $query->where('status', $status);
  *     │ + return $query->whereIn('status', Arr::wrap($status));
  *   ╭─ Bash ──────────────────────────────────────────────────────────────╮
@@ -55,15 +58,19 @@ use Celyes\RalphPhp\Support\Excerpt;
  * diff's own red and green, which is the one presentation of a change every
  * reader already knows.
  *
- * **The command gets a box because it is the one thing that is not the agent's
- * own business.** Everything else here happens inside a session; a command runs
- * a program in the user's repository, and a person watching a loop work on
- * their project should be able to find it in the scrollback without reading the
- * prose around it. A box is what makes it findable at a glance, which is the
- * whole of the reason — it is not decoration, and nothing else gets one. An
- * edit touches the user's checkout too and still does not get one: a box has to
- * pad every line to its width, and code wrapped to 70 columns is code whose `-`
- * and `+` no longer line up. A rule down the left is what marks it instead.
+ * **A call gets a box because a call is what a reader is scanning for.** The
+ * output of a quiet run is the agent's prose with its work threaded through it,
+ * and the work is the calls: which file it read, which file it rewrote, which
+ * command it ran against the checkout. A box is what makes one findable at a
+ * glance without reading the prose around it, and every call gets the same one —
+ * the tool on the rim, its subject inside — because two shapes for the same kind
+ * of thing is a convention a reader has to learn before they can skim it. The
+ * box is not decoration: nothing that is not a call has one.
+ *
+ * A change is the exception, and the reason is the padding. A box has to pad
+ * every line to its width, and code wrapped to 70 columns is code whose `-` and
+ * `+` no longer line up — so the diff under an `Edit` is marked with a rule down
+ * the left instead ({@see self::change()}).
  *
  * **Under `--verbose` it says nothing.** The whole feed is already on the
  * screen there ({@see TerminalSink}), rendered line by line by the adapter that
@@ -81,7 +88,7 @@ use Celyes\RalphPhp\Support\Excerpt;
 final class ActivitySink implements OutputSink
 {
     /**
-     * How wide the inside of a command's box is.
+     * How wide the inside of a call's box is.
      *
      * Fixed rather than read off the terminal, in the same spirit as
      * {@see Excerpt::WIDTH}: the package has no terminal-width source, this
@@ -92,21 +99,21 @@ final class ActivitySink implements OutputSink
     private const int BOX_WIDTH = 70;
 
     /**
-     * How many lines of a command may be shown.
+     * How many lines a box may hold.
      *
-     * A command is usually one line and is occasionally a heredoc with a file
-     * in it. Past this the box says there was more rather than becoming the
-     * flood of output a quiet run is trying not to be; the whole command is in
-     * the attempt's log.
+     * What goes in one is usually a line — a path, a pattern, a command — and
+     * is occasionally a heredoc with a file in it. Past this the box says there
+     * was more rather than becoming the flood of output a quiet run is trying
+     * not to be; the whole of it is in the attempt's log.
      */
     private const int BOX_LINES = 10;
 
     /**
-     * How much of a tool call's subject and a result's text is shown.
+     * How much of a result's text is shown.
      *
      * Narrower than the adapter's own rendering, which has a whole terminal
-     * line to itself. These sit under an indent, and what a reader needs off
-     * them is which file and whether it worked.
+     * line to itself. A result sits under an indent, and what a reader needs
+     * off it is whether the call worked.
      */
     private const int LINE_WIDTH = 90;
 
@@ -297,18 +304,18 @@ final class ActivitySink implements OutputSink
     }
 
     /**
-     * A tool call, named with what it is about.
+     * A tool call, in the same box a command gets, named with what it is about.
+     *
+     * The subject is cut to the width of the box rather than wrapped into it,
+     * which is the one way a call's box differs from a command's: a subject is
+     * already an excerpt by the time it arrives — a path, a pattern, a URL —
+     * and what a reader needs off it is which file, so a second line of a long
+     * path buys nothing. A command is wrapped whole instead, because a command
+     * is read before it runs ({@see self::box()}).
      */
     private function call(Activity $activity, Style $style): void
     {
-        $subject = Excerpt::of($activity->text(), self::LINE_WIDTH);
-
-        $this->line(sprintf(
-            '%s %s(%s)',
-            $style->muted('⏺'),
-            $style->identifier($activity->name()),
-            $style->muted($subject),
-        ));
+        $this->box($activity->name(), Excerpt::of($activity->text(), self::BOX_WIDTH), $style);
     }
 
     /**
@@ -332,19 +339,22 @@ final class ActivitySink implements OutputSink
     }
 
     /**
-     * A command, in a box with the tool that is running it on the rim.
+     * One call, in a box with the tool making it on the rim.
      *
-     * Drawn rather than quoted because of what a command is here: the one thing
-     * in a session that touches the user's own checkout. The box is built from
+     * Drawn rather than quoted because of what a call is here: the thing a
+     * reader scanning a session's output is looking for. The box is built from
      * the plain text and coloured afterwards — padding measured on a string
      * with escape sequences in it would be padding measured on bytes nobody
      * can see, and the box would come out ragged on exactly the terminals that
      * can draw it.
+     *
+     * @param string $content what the call is about: the command it is running,
+     *        or the file, pattern or URL it names
      */
-    private function box(string $tool, string $command, Style $style): void
+    private function box(string $tool, string $content, Style $style): void
     {
-        $tool = Excerpt::of($tool === '' ? 'command' : $tool, self::BOX_WIDTH - 4);
-        $lines = self::wrap($command);
+        $tool = Excerpt::of($tool === '' ? 'tool' : $tool, self::BOX_WIDTH - 4);
+        $lines = self::wrap($content);
 
         $title = '─ ' . $tool . ' ';
         $rule = str_repeat('─', max(0, self::BOX_WIDTH + 2 - self::width($title)));
@@ -354,11 +364,11 @@ final class ActivitySink implements OutputSink
         foreach ($lines as $line) {
             $this->line(
                 $style->muted('│ ')
-                // The rim is scaffolding and the command is not: it is the one
-                // line in a session that says what is about to happen to the
-                // user's repository, which puts it with the answers rather than
-                // with the furniture ({@see Style::result()}). Styled inside the
-                // padding, since the padding is measured on the plain text.
+                // The rim is scaffolding and what is inside it is not: it is
+                // the line that says what is about to happen to the user's
+                // checkout, which puts it with the answers rather than with the
+                // furniture ({@see Style::result()}). Styled inside the padding,
+                // since the padding is measured on the plain text.
                 . $style->result($line) . str_repeat(' ', max(0, self::BOX_WIDTH - self::width($line)))
                 . $style->muted(' │'),
             );
@@ -368,39 +378,77 @@ final class ActivitySink implements OutputSink
     }
 
     /**
-     * A command as the lines of a box: its own lines, each wrapped to fit.
+     * A box's content as its lines: its own lines, each wrapped to fit.
      *
      * Its own first, because a command written as a heredoc means the breaks it
      * came with, and re-flowing them would show the user something other than
      * what is about to run.
      *
+     * Nothing at all is an empty box rather than a box with an empty line in
+     * it. That is a call whose tool named no subject, where the rim is the whole
+     * of what there is to say.
+     *
      * @return list<string>
      */
-    private static function wrap(string $command): array
+    private static function wrap(string $content): array
     {
-        $command = trim($command);
+        $content = trim($content);
 
-        if ($command === '') {
-            return [''];
+        if ($content === '') {
+            return [];
         }
 
         $lines = [];
 
-        foreach (preg_split('/\r?\n/', $command) ?: [] as $line) {
-            $line = rtrim($line);
-
-            // Long words are broken rather than allowed out of the box: a
-            // command's long word is a path or a URL, and a box with one line
-            // hanging out of it reads as a broken box rather than as a long
-            // path.
-            foreach (explode("\n", wordwrap($line, self::BOX_WIDTH, "\n", true)) as $wrapped) {
-                $lines[] = $wrapped;
+        foreach (preg_split('/\r?\n/', $content) ?: [] as $line) {
+            foreach (self::fold(rtrim($line)) as $folded) {
+                $lines[] = $folded;
 
                 if (count($lines) > self::BOX_LINES) {
                     return [...array_slice($lines, 0, self::BOX_LINES), '…'];
                 }
             }
         }
+
+        return $lines;
+    }
+
+    /**
+     * One line of a box's content, broken where it has to be to fit inside it.
+     *
+     * At a space where there is one to break at, and mid-word where there is
+     * not: a long word in a command is a path or a URL, and a box with one line
+     * hanging out of it reads as a broken box rather than as a long path.
+     *
+     * Measured in characters rather than bytes, because the padding that squares
+     * the box is ({@see self::width()}). `wordwrap()` counts bytes, which made
+     * the two disagree about the same line twice over — a line of a non-Latin
+     * path broke a column or more early, and a break that fell inside a
+     * multibyte character cut it in half and put the halves on separate lines.
+     *
+     * @return list<string>
+     */
+    private static function fold(string $line): array
+    {
+        $lines = [];
+
+        while (self::width($line) > self::BOX_WIDTH) {
+            // One past the width: a break that falls exactly on the character
+            // after the last that fits is a break at the end of a full line.
+            $at = mb_strrpos(mb_substr($line, 0, self::BOX_WIDTH + 1), ' ');
+
+            if ($at === false || $at === 0) {
+                $lines[] = mb_substr($line, 0, self::BOX_WIDTH);
+                $line = mb_substr($line, self::BOX_WIDTH);
+
+                continue;
+            }
+
+            $lines[] = rtrim(mb_substr($line, 0, $at));
+            $line = mb_substr($line, $at + 1);
+        }
+
+        $lines[] = $line;
 
         return $lines;
     }

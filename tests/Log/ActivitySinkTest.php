@@ -165,9 +165,9 @@ final class ActivitySinkTest extends TestCase
     }
 
     /**
-     * The one thing in a session that is not the agent's own business: a
-     * command runs a program in the user's repository, and a box is what makes
-     * it findable in the scrollback without reading the prose around it.
+     * What a reader is scanning the output for: a command runs a program in the
+     * user's repository, and a box is what makes it findable in the scrollback
+     * without reading the prose around it.
      */
     #[Test]
     public function a_command_is_drawn_in_a_box(): void
@@ -233,19 +233,60 @@ final class ActivitySinkTest extends TestCase
     }
 
     /**
-     * A tool call is one line, named with what it is about: which file is what
-     * a reader needs off it.
+     * And every other call gets the same box, for the same reason: a read, an
+     * edit and a command are all the agent's work on the user's checkout, and
+     * one shape for all of them is what a reader can skim without having
+     * learned two.
      */
     #[Test]
-    public function a_tool_call_is_one_line_naming_its_subject(): void
+    public function a_tool_call_is_drawn_in_the_same_box(): void
     {
         $this->sink()->activity(Activity::toolCall('Read', 'src/app/Filters/OrderFilter.php'));
 
-        $output = $this->terminal->standardOutput();
+        $lines = explode("\n", rtrim($this->terminal->standardOutput(), "\n"));
+        $widths = array_map(static fn (string $line): int => mb_strlen($line), $lines);
 
-        self::assertStringContainsString('Read', $output);
-        self::assertStringContainsString('src/app/Filters/OrderFilter.php', $output);
-        self::assertSame(1, substr_count(trim($output), "\n") + 1);
+        self::assertStringContainsString('Read', $lines[0]);
+        self::assertStringContainsString('╭', $lines[0]);
+        self::assertStringContainsString('src/app/Filters/OrderFilter.php', $lines[1]);
+        self::assertStringContainsString('╰', end($lines));
+
+        self::assertCount(3, $lines, 'a subject is a top, one line and a bottom');
+        self::assertCount(1, array_unique($widths), 'every line of a box is the same width');
+    }
+
+    /**
+     * A subject is already an excerpt of what the tool named, and which file is
+     * all a reader wants off it — so it is cut to the box rather than wrapped
+     * into it, where a command is wrapped whole because a command is read
+     * before it runs.
+     */
+    #[Test]
+    public function a_long_subject_is_cut_to_the_box_rather_than_wrapped(): void
+    {
+        $this->sink()->activity(Activity::toolCall('Read', 'src/' . str_repeat('a', 200) . '.php'));
+
+        $lines = explode("\n", rtrim($this->terminal->standardOutput(), "\n"));
+        $widths = array_map(static fn (string $line): int => mb_strlen($line), $lines);
+
+        self::assertCount(3, $lines, 'however long the path was');
+        self::assertStringContainsString('…', $lines[1]);
+        self::assertCount(1, array_unique($widths), 'every line of a box is the same width');
+    }
+
+    /**
+     * A call whose tool named no subject is the rim and nothing else: a box
+     * with an empty line in it reads as a box that failed to draw.
+     */
+    #[Test]
+    public function a_call_with_nothing_to_say_is_an_empty_box(): void
+    {
+        $this->sink()->activity(Activity::toolCall('TodoWrite', ''));
+
+        $lines = explode("\n", rtrim($this->terminal->standardOutput(), "\n"));
+
+        self::assertCount(2, $lines);
+        self::assertStringContainsString('TodoWrite', $lines[0]);
     }
 
     /**
@@ -288,17 +329,17 @@ final class ActivitySinkTest extends TestCase
     }
 
     /**
-     * An edit says which file in its call line and what happened to it here:
-     * the lines that went and the lines that came, which is the one
-     * presentation of a change every reader already knows.
+     * An edit says which file in its own box and what happened to it here: the
+     * lines that went and the lines that came, which is the one presentation of
+     * a change every reader already knows.
+     *
+     * The change alone, so that the box the call before it draws cannot be
+     * mistaken for one drawn round the code.
      */
     #[Test]
     public function a_change_is_shown_as_the_lines_that_went_and_came(): void
     {
-        $sink = $this->sink();
-
-        $sink->activity(Activity::toolCall('Edit', 'src/app/Filters/OrderFilter.php'));
-        $sink->activity(Activity::change(
+        $this->sink()->activity(Activity::change(
             'src/app/Filters/OrderFilter.php',
             "-         return \$query->where('status', \$status);\n+         return \$query->whereIn('status', \$status);",
         ));
@@ -312,6 +353,7 @@ final class ActivitySinkTest extends TestCase
         // is code that no longer lines up.
         self::assertStringContainsString('│', $output);
         self::assertStringNotContainsString('╭', $output);
+        self::assertStringNotContainsString('╰', $output);
     }
 
     /**

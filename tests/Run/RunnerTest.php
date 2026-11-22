@@ -173,16 +173,15 @@ final class RunnerTest extends TestCase
         self::assertFileExists((string) $attempt->logPath());
 
         // What the run left in the user's checkout: the agent's edit and the
-        // ticked box, both uncommitted, on the branch that was already checked
-        // out (section K, item 1). Nothing was branched and nothing was
-        // committed, so HEAD is where it was.
+        // ticked box, committed together on the branch that was already checked
+        // out (section K, item 1). Nothing was branched, so the commit sits on
+        // the branch the user was on, one step past where they left it.
         $after = $this->snapshotOfTheCheckout();
-        self::assertSame($before['head'], $after['head']);
         self::assertSame($before['branch'], $after['branch']);
-        self::assertSame(
-            [' M .ralph/tasks.md', ' M src/Import.php'],
-            $this->workingTreeChanges(),
-        );
+        self::assertNotSame($before['head'], $after['head']);
+        self::assertSame([$before['head']], $this->parentsOfHead());
+        self::assertSame(['.ralph/tasks.md', 'src/Import.php'], $this->committedPaths());
+        self::assertSame([], $this->workingTreeChanges());
         self::assertStringContainsString('// --dry-run', $this->fileInTheCheckout('src/Import.php'));
     }
 
@@ -240,10 +239,12 @@ final class RunnerTest extends TestCase
         // The checks the package ran, named with the command it ran them with.
         self::assertStringContainsString('**tests** — `php -v`', $written);
 
-        // Where the work is, which is the question a reviewer arrives with now
-        // that the package commits nothing.
-        self::assertStringContainsString('Nothing was branched, committed or pushed.', $written);
-        self::assertStringContainsString('`git diff`', $written);
+        // Where the work is, which is the question a reviewer arrives with: in
+        // a commit of its own, named so they can read it and revert it, and on
+        // the branch they were already on.
+        self::assertStringContainsString('Nothing was branched and nothing was pushed.', $written);
+        self::assertStringContainsString('`git show ', $written);
+        self::assertStringContainsString(' is what undoes it', $written);
 
         // The agent that produced it, by name and without a credential.
         self::assertStringContainsString('Carried out by ', $written);
@@ -341,15 +342,18 @@ final class RunnerTest extends TestCase
         self::assertSame([], $journal->generations()->forTask($imported->id()));
 
         // Both tasks worked in the one checkout, in the order the file lists
-        // them, and both left their changes there: the second task saw what the
-        // first had done, which is what working in place buys (section K,
+        // them, and each left its own commit behind: the second task saw what
+        // the first had done, which is what working in place buys (section K,
         // item 1).
-        self::assertSame(
-            [' M .ralph/tasks.md', ' M README.md', ' M src/Import.php'],
-            $this->workingTreeChanges(),
-        );
+        self::assertSame(['.ralph/tasks.md', 'README.md'], $this->committedPaths());
+        self::assertStringContainsString('// first', $this->fileInTheCheckout('src/Import.php'));
+        self::assertSame([], $this->workingTreeChanges());
         self::assertCount(1, $this->branches(), 'The run created a branch.');
-        self::assertSame([], $this->commitsBeyondBase(), 'The run made a commit.');
+        self::assertSame(
+            [],
+            $this->commitsBeyondBase(),
+            'The run put a commit where the user\'s checkout cannot reach it.',
+        );
     }
 
     /**
@@ -492,12 +496,13 @@ final class RunnerTest extends TestCase
         self::assertStringContainsString('attempt 2 follows', $terminal->standardOutput());
 
         // The retry continues in the same checkout the failing attempt worked
-        // in, so what the first attempt wrote is still there beside what the
-        // second added — and the user has both to read.
+        // in, so what the first attempt wrote went into the commit beside what
+        // the second added — one commit for the task, not one per attempt.
         self::assertSame(
-            [' M .ralph/tasks.md', ' M src/Import.php', '?? src/DryRun.php'],
-            $this->workingTreeChanges(),
+            ['.ralph/tasks.md', 'src/DryRun.php', 'src/Import.php'],
+            $this->committedPaths(),
         );
+        self::assertSame([], $this->workingTreeChanges());
     }
 
     /**
@@ -2175,12 +2180,48 @@ final class RunnerTest extends TestCase
         return trim(Git::run($this->project->root(), 'rev-parse', 'HEAD')->standardOutput);
     }
     /**
+     * The commits the one at HEAD was made on top of.
+     *
+     * For the half of section K, item 1 that survives `git.commit_on_success`:
+     * a run's commit is made on the branch the user had checked out, so HEAD's
+     * parent is where they left it and there is exactly one of them — no merge,
+     * no branch, no rewrite of anything that was already there.
+     *
+     * @return list<string>
+     */
+    private function parentsOfHead(): array
+    {
+        return Git::run($this->project->root(), 'log', '-1', '--format=%P', 'HEAD')
+            ->standardOutputLines();
+    }
+
+    /**
+     * The paths the commit at HEAD changed, sorted.
+     *
+     * Where a finished task's work is under `git.commit_on_success`, which is
+     * the default: the agent edits the project in place and the package commits
+     * the result once the checks have passed and the box is ticked.
+     *
+     * @return list<string>
+     */
+    private function committedPaths(): array
+    {
+        $paths = Git::run($this->project->root(), 'show', '--name-only', '--format=', 'HEAD')
+            ->standardOutputLines();
+
+        sort($paths);
+
+        return $paths;
+    }
+
+    /**
      * What the working tree holds that no commit does, as `git status` reports
      * it.
      *
-     * The assertion the loop's promise now rests on: the agent edits the
-     * project in place, the tick is written into the user's own file, and
-     * nothing is committed (PROJECT.md section K, item 1).
+     * The agent edits the project in place and the tick is written into the
+     * user's own file (PROJECT.md section K, item 1); whether those edits are
+     * still here afterwards or in the commit the package made is what
+     * `git.commit_on_success` decides.
      *
      * @return list<string>
      */
@@ -2218,8 +2259,11 @@ final class RunnerTest extends TestCase
     /**
      * Commits this repository holds that the user's checkout cannot reach.
      *
-     * Empty in every case, which is the point of asking: nothing the loop does
-     * produces a commit or moves a branch (PROJECT.md section K, item 1).
+     * Empty in every case, which is the point of asking. A run's own commit is
+     * made on the branch the user had checked out, so it is reachable from
+     * HEAD by construction; a commit that turned up here would be one the loop
+     * had hidden on a branch or a detached head of its own making (PROJECT.md
+     * section K, item 1).
      *
      * @return list<string>
      */

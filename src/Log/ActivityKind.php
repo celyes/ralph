@@ -53,7 +53,9 @@ enum ActivityKind
      * arrives. Everything else an agent does happens inside its own session;
      * this one runs a program in the project, and a person watching a loop work
      * on their repository is entitled to read the command before its output
-     * scrolls past.
+     * scrolls past. Which is what the two kinds buy: a terminal draws them the
+     * same way and shows a command whole, where a call's subject is an excerpt
+     * of what the tool named ({@see ActivitySink}).
      */
     case Command;
 
