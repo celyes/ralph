@@ -31,8 +31,12 @@ final class Ralph
      * means setting this to the tag's number first, which is why it carries no
      * `-dev` suffix. 0.1.0 was tagged while this still read `0.1.0-dev`, and
      * so every copy of that release reported a version nobody had released.
+     *
+     * It then drifted the other way, to `0.1.4`, while 0.1.0 was still the
+     * only tag: three numbers nobody could check out. Every release is listed
+     * in `CHANGELOG.md`, which is the place to look before changing this.
      */
-    public const string VERSION = '0.1.4';
+    public const string VERSION = '0.1.1';
 
     /**
      * Oldest PHP version the package supports.
