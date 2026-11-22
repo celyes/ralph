@@ -1040,7 +1040,11 @@ final class Runner
         ));
 
         if ($unfinished === []) {
-            return RunStop::everythingCompleted(count($results), $this->configuration->tasksPath());
+            return RunStop::everythingCompleted(
+                count($results),
+                $this->configuration->tasksPath(),
+                $this->configuration->git()->commitsOnSuccess(),
+            );
         }
 
         return RunStop::unfinished(

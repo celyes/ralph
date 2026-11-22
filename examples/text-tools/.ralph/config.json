@@ -37,5 +37,8 @@
     },
     "logs": {
         "wipe_on_success": false
+    },
+    "git": {
+        "commit_on_success": false
     }
 }

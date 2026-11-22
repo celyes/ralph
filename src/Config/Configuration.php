@@ -33,6 +33,7 @@ final class Configuration
         private readonly array $checks,
         private readonly Limits $limits,
         private readonly LogSettings $logs,
+        private readonly GitSettings $git = new GitSettings(),
     ) {
     }
 
@@ -144,6 +145,14 @@ final class Configuration
     }
 
     /**
+     * Whether a task that succeeded is committed for the user.
+     */
+    public function git(): GitSettings
+    {
+        return $this->git;
+    }
+
+    /**
      * The effective configuration as plain data.
      *
      * This is what gets persisted with a run and shown by `status`: it is the
@@ -169,6 +178,7 @@ final class Configuration
             ),
             'limits' => $this->limits->toArray(),
             'logs' => $this->logs->toArray(),
+            'git' => $this->git->toArray(),
         ];
     }
 

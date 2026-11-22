@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Celyes\RalphPhp\Run;
 
 use Celyes\RalphPhp\Config\Configuration;
+use Celyes\RalphPhp\Git\Committer;
 use Celyes\RalphPhp\Log\LogDirectory;
 use Celyes\RalphPhp\Log\LogWiper;
 use Celyes\RalphPhp\Memory\AttemptContextLoader;
@@ -32,15 +33,17 @@ use Celyes\RalphPhp\Tasks\GenerationSelector;
  * reads its tasks from or how long it keeps their logs for any task the run has
  * left.
  *
- * There is nothing here that touches Git. A task is implemented in the user's
- * own checkout, on the branch they have checked out (section K, item 1), so the
- * workspace a pass works in is the project root and needs neither making nor
- * cleaning up.
+ * A task is implemented in the user's own checkout, on the branch they have
+ * checked out (section K, item 1), so the workspace a pass works in is the
+ * project root and needs neither making nor cleaning up. The one thing here that
+ * touches Git is {@see Committer}, and only a project that asked for it with
+ * `git.commit_on_success` ever has it do anything.
  */
 final class Workbench
 {
     public function __construct(
         private readonly CompletionRecorder $completions,
+        private readonly Committer $committer,
         private readonly LogDirectory $logs,
         private readonly LogWiper $wiper,
         private readonly MemoryWriter $memory,
@@ -72,6 +75,10 @@ final class Workbench
 
         return new self(
             new CompletionRecorder(),
+            // Built from the frozen configuration like everything else here, so
+            // a worker that turns `git.commit_on_success` on mid-run changes
+            // what the next run does and nothing about this one.
+            Committer::forProject($configuration),
             $logs,
             // The same directory the run writes into, so what a wipe is
             // entitled to delete cannot drift from what was written.
@@ -97,6 +104,15 @@ final class Workbench
     public function completions(): CompletionRecorder
     {
         return $this->completions;
+    }
+
+    /**
+     * What commits a successful task's changes, when the project has asked for
+     * that (`git.commit_on_success`).
+     */
+    public function committer(): Committer
+    {
+        return $this->committer;
     }
 
     public function logs(): LogDirectory

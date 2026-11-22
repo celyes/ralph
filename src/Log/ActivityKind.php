@@ -31,10 +31,13 @@ enum ActivityKind
     /**
      * The model reasoning before it answers.
      *
-     * Reported as the fact that it is happening rather than as the reasoning
-     * itself. A quiet run that printed the thinking would be the wall of text
-     * {@see \Celyes\RalphPhp\Console\Verbosity::Quiet} exists to avoid, and
-     * "it is thinking" is the whole of what the fact is worth to a watcher.
+     * Reported twice over, and the two are told apart by whether the activity
+     * carries any text: the fact that a block of reasoning has begun, as soon as
+     * it begins, and then the reasoning itself once the message it belongs to
+     * has arrived. A watcher wants the first immediately — it is the difference
+     * between an agent that is working and one that has hung — and the second is
+     * worth showing but not worth weight on the screen, which is the whole of
+     * what {@see \Celyes\RalphPhp\Console\Style::reasoning()} is for.
      */
     case Thinking;
 
@@ -58,6 +61,19 @@ enum ActivityKind
      * Any other tool call: a file read, a search, an edit.
      */
     case ToolCall;
+
+    /**
+     * The code a call is changing: the lines it is taking out, and the lines it
+     * is putting in.
+     *
+     * Beside {@see self::ToolCall} rather than inside it, for the reason
+     * {@see self::Command} is beside it too — an edit is the agent acting on the
+     * user's checkout rather than on its own session, and the call line says
+     * which file while this says what is happening to it. It arrives after the
+     * call it belongs to, so a destination that has no use for code can ignore
+     * it and still show the call ({@see \Celyes\RalphPhp\Support\Diff}).
+     */
+    case Change;
 
     /**
      * What a tool call came back with, in one line.

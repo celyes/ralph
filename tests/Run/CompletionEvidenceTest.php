@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Celyes\RalphPhp\Tests\Run;
 
 use Celyes\RalphPhp\Config\VerificationCommand;
+use Celyes\RalphPhp\Git\Commit;
+use Celyes\RalphPhp\Git\CommitRefusal;
 use Celyes\RalphPhp\Run\CompletionEvidence;
 use Celyes\RalphPhp\Run\CompletionRecorder;
 use Celyes\RalphPhp\State\GenerationRecord;
@@ -192,6 +194,71 @@ final class CompletionEvidenceTest extends TestCase
         // And the limit a clean record still has.
         self::assertStringContainsString('## What this is not', $markdown);
         self::assertStringContainsString('does not say', $markdown);
+    }
+
+    /**
+     * A project with `git.commit_on_success` on gets the other form of the same
+     * section: the work is in a commit, and what a reader does next is read that
+     * commit rather than the working tree.
+     */
+    #[Test]
+    public function the_record_names_the_commit_when_the_work_was_committed(): void
+    {
+        $commit = Commit::made(str_repeat('a', 40), 'TASK-1A2B3C4D: Add a --dry-run option', ['src/Import.php']);
+        $evidence = $this->evidence()->ticked($this->edit())->committed($commit);
+
+        $markdown = $evidence->toMarkdown();
+
+        self::assertTrue($evidence->wasCommitted());
+        self::assertStringContainsString('## The changes', $markdown);
+        self::assertStringContainsString('Committed as `' . str_repeat('a', 40) . '`', $markdown);
+        self::assertStringContainsString('git.commit_on_success', $markdown);
+        self::assertStringContainsString('`git show aaaaaaa`', $markdown);
+        self::assertStringContainsString('`git revert aaaaaaa`', $markdown);
+        self::assertStringContainsString('`src/Import.php`', $markdown);
+        self::assertStringNotContainsString('Nothing was branched, committed or pushed.', $markdown);
+
+        // The one-line summary and the log details say it too, because they are
+        // what a run prints and what `ralph logs` shows.
+        self::assertStringContainsString('committed as aaaaaaa', $evidence->summary());
+        self::assertStringContainsString('commit: committed 1 file as aaaaaaa', implode("\n", $evidence->details()));
+        self::assertSame($commit->toArray(), $evidence->toArray()['commit']);
+    }
+
+    /**
+     * A project that asked for a commit and did not get one is told so where it
+     * is reading about where its work ended up — and the tick stands, because
+     * the commit was never what earned it.
+     */
+    #[Test]
+    public function a_refused_commit_is_recorded_without_withdrawing_the_tick(): void
+    {
+        $evidence = $this->evidence()
+            ->ticked($this->edit())
+            ->committed(Commit::refused('the project does not accept this'));
+
+        $markdown = $evidence->toMarkdown();
+
+        self::assertTrue($evidence->isEarned());
+        self::assertFalse($evidence->wasCommitted());
+        self::assertStringContainsString('- [x] **Verification passed', $markdown);
+        self::assertStringContainsString('Nothing was branched, committed or pushed.', $markdown);
+        self::assertStringContainsString('no commit was made: the project does not accept this', $markdown);
+    }
+
+    /**
+     * A project that did not ask for a commit reads exactly as it did before the
+     * setting existed: no commit is mentioned at all.
+     */
+    #[Test]
+    public function a_project_that_asked_for_no_commit_has_nothing_said_about_one(): void
+    {
+        $evidence = $this->evidence()->ticked($this->edit())->committed(Commit::none(CommitRefusal::Configured));
+
+        $markdown = $evidence->toMarkdown();
+
+        self::assertStringContainsString('Nothing was branched, committed or pushed.', $markdown);
+        self::assertStringNotContainsString('git.commit_on_success', $markdown);
     }
 
     /**

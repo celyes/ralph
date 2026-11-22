@@ -19,6 +19,10 @@ use Celyes\RalphPhp\Exception\ChecklistException;
 use Celyes\RalphPhp\Exception\FilesystemException;
 use Celyes\RalphPhp\Exception\InterruptionException;
 use Celyes\RalphPhp\Exception\RalphException;
+use Celyes\RalphPhp\Git\Commit;
+use Celyes\RalphPhp\Git\CommitMessage;
+use Celyes\RalphPhp\Git\CommitRefusal;
+use Celyes\RalphPhp\Git\Committer;
 use Celyes\RalphPhp\Log\AttemptLog;
 use Celyes\RalphPhp\Log\LogWipe;
 use Celyes\RalphPhp\Memory\AttemptContext;
@@ -59,9 +63,11 @@ use InvalidArgumentException;
  * **The work happens in the user's own checkout** (section K, item 1). The
  * workspace a pass hands the agent is the project root, on whatever branch the
  * user has checked out, and the checks are run in the same place. So there is
- * no workspace to prepare and none to clean up, nothing is staged, committed or
- * pushed, and what a finished task leaves behind is changes in the working tree
- * for its owner to read and commit.
+ * no workspace to prepare and none to clean up, nothing is branched or pushed,
+ * and what a finished task leaves behind is changes in the working tree for its
+ * owner to read and commit — unless the project asked for the one piece of Git
+ * work the package does, `git.commit_on_success`, in which case the last thing
+ * a successful pass does is commit them ({@see self::commit()}).
  *
  * **The agent does not decide anything.** A zero exit code gets the work
  * verified, and that is all it buys. The task's box is ticked only once the
@@ -343,7 +349,8 @@ final class TaskPass
      * The phases of section D, item 3 in order, with the stop boundaries of
      * section H, item 4 between them. Everything it does happens in the user's
      * own checkout: there is no workspace to make, so preparing is loading the
-     * context, and there is nothing to stage, so finishing is the checklist.
+     * context, and finishing is the checklist and — for a project that asked for
+     * it — the commit after it.
      *
      * @throws RalphException when the attempt's own state could not be recorded
      */
@@ -573,7 +580,10 @@ final class TaskPass
      * pass means a tick would be applied to work nobody asked for. The box is
      * ticked before the pass is completed, because a complete pass whose box
      * could not be written is the one case that must be recognisable
-     * afterwards as needing only the write.
+     * afterwards as needing only the write. And the commit, where the project
+     * asked for one, is last of all: it is the only step here whose failure
+     * takes nothing back, so everything that can decide the task has already
+     * decided it by then ({@see self::commit()}).
      */
     private function finalize(
         Task $task,
@@ -644,15 +654,116 @@ final class TaskPass
             $this->milliseconds($result),
         );
 
+        // Last of all, and only for a project that asked for it. Everything the
+        // task is judged on is already durable, so a commit that cannot be made
+        // costs a commit and nothing else ({@see Committer}).
+        $commit = $this->commit($record, $task->description(), $attempt->number(), $verification, $log);
+
         return TaskResult::of(
             $task,
             $this->journal->generations()->find($record->generation()) ?? $record,
             $attempt,
             $verification,
             true,
-            'verified in the working tree',
-            $this->keep($evidence, $record, $attempt, $log),
+            $this->whereTheWorkIs($commit),
+            $this->keep($evidence->committed($commit), $record, $attempt, $log),
         );
+    }
+
+    /**
+     * Commit the task's changes, when the project has asked for that.
+     *
+     * PROJECT.md section K's `git.commit_on_success`. The decision belongs to
+     * {@see Committer} — whether the setting is on, whether the pass is one that
+     * succeeded, whether there is anything to commit — and the only thing
+     * decided here is *when it is asked*, which is the part that has to be
+     * right: after the checks, after the pass's row is completed and after the
+     * box in the user's checklist is written, so that a commit is made only for
+     * work this package has already stood behind, and so that the commit
+     * contains the ticked box for a project whose checklist is tracked.
+     *
+     * The row is re-read by the committer rather than taken on trust, for the
+     * same reason {@see self::wipeLogs()} re-reads it: whether a pass may be
+     * committed turns on the pass being completed, and the row is where that
+     * became true.
+     *
+     * A commit is never a reason for a task to fail, so nothing here raises:
+     * a refusal is a line on the attempt's log, a line on the terminal, and a
+     * fact in the completion record.
+     */
+    private function commit(
+        GenerationRecord $record,
+        string $description,
+        ?int $attempt,
+        ?VerificationReport $verification,
+        AttemptLog $log,
+    ): Commit {
+        $committer = $this->workbench->committer();
+
+        if (!$committer->isEnabled()) {
+            return Commit::none(CommitRefusal::Configured);
+        }
+
+        // No phase of its own: the commit happens within finalizing, which the
+        // pass has already announced, and {@see Phase} has had no `committing`
+        // case since the package stopped owning a branch per task. What is
+        // worth a line is the commit itself, below.
+        $current = $this->journal->generations()->find($record->generation()) ?? $record;
+
+        $commit = $committer->commit(
+            $current,
+            CommitMessage::forTask(
+                $current->generation(),
+                $description,
+                $attempt,
+                $current->agent(),
+                $verification,
+                $this->run->runId(),
+            ),
+            $log,
+        );
+
+        if ($commit->isWorthReporting()) {
+            $style = $this->style();
+
+            // Said however quietly the run was asked to go, because a commit is
+            // a change to the project's history and a refusal is a commit a
+            // project asked for and did not get — neither is commentary. The
+            // exception is a verbose run, which has already seen it: the note
+            // the committer wrote to the attempt's log above is echoed by that
+            // log's terminal sink, and saying it twice in different words would
+            // read as two things having happened.
+            if (!($this->terminal?->isVerbose() ?? false)) {
+                $this->terminal?->line('  ' . ($commit->wasMade()
+                    ? $style->muted($commit->describe())
+                    : $style->warn($commit->describe())));
+            }
+
+            // The advice, which only a refusal has, and which every run gets:
+            // what to do about work Git would not take is the line a user needs
+            // most and the one the log does not carry.
+            foreach ($commit->hints() as $hint) {
+                $this->terminal?->line('  ' . $style->muted($hint));
+            }
+        }
+
+        return $commit;
+    }
+
+    /**
+     * Where a finished task's work ended up, for the loop's result line.
+     */
+    private function whereTheWorkIs(Commit $commit): string
+    {
+        if ($commit->wasMade()) {
+            return sprintf('verified, and committed as %s', (string) $commit->shortSha());
+        }
+
+        if ($commit->refusal() === CommitRefusal::Refused) {
+            return 'verified in the working tree; the commit was refused';
+        }
+
+        return 'verified in the working tree';
     }
 
     /**
@@ -993,13 +1104,19 @@ final class TaskPass
         $this->journal->tasks()->markVerified($task->id());
         $record = $this->journal->generations()->complete($record);
 
+        // The same commit a first-time finalization makes, for the same reason:
+        // the pass is completed here, and a project that asked for one commit
+        // per finished task should not lose it because the box was written a run
+        // later than the checks that earned it.
+        $commit = $this->commit($record, $task->description(), $attempt?->number(), $verification, $log);
+
         return TaskResult::of(
             $task,
             $this->journal->generations()->find($record->generation()) ?? $record,
             $attempt,
             $verification,
             true,
-            $summary,
+            $commit->wasMade() ? $summary . ', and committed as ' . (string) $commit->shortSha() : $summary,
         );
     }
 

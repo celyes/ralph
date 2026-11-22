@@ -101,16 +101,28 @@ final class RunStop
     /**
      * Every pending task was taken on and every one of them passed.
      */
-    public static function everythingCompleted(int $taken, string $tasksPath): self
+    /**
+     * @param bool $committed whether the run committed the tasks it finished,
+     *        which changes where the work is and so what to read it with: a
+     *        project with `git.commit_on_success` on is told to read the commits
+     *        rather than a `git diff` that will be empty
+     */
+    public static function everythingCompleted(int $taken, string $tasksPath, bool $committed = false): self
     {
         return self::of(
             StopKind::Finished,
             sprintf('every pending task was completed (%d task%s)', $taken, $taken === 1 ? '' : 's'),
-            sprintf(
-                'Review the changes with `git diff` and commit them, then add the next work to %s '
-                . 'and run `ralph run`.',
-                $tasksPath,
-            ),
+            $committed
+                ? sprintf(
+                    'Review the commits with `git log` and `git show`, then add the next work to %s '
+                    . 'and run `ralph run`.',
+                    $tasksPath,
+                )
+                : sprintf(
+                    'Review the changes with `git diff` and commit them, then add the next work to %s '
+                    . 'and run `ralph run`.',
+                    $tasksPath,
+                ),
         );
     }
 

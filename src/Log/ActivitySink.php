@@ -29,10 +29,14 @@ use Celyes\RalphPhp\Support\Excerpt;
  * ```
  *   claude sonnet-4-5 · session 1a2b3c4d
  *   ✻ thinking…
+ *   Which file declares the filter? The request names it, so start there.
  *   I'll start by reading the filter and the request it is declared in.
  *
  *   ⏺ Read(src/app/Filters/OrderFilter.php)
  *     ⎿ 1→<?php declare(strict_types=1); namespace App\Filters; …
+ *   ⏺ Edit(src/app/Filters/OrderFilter.php)
+ *     │ - return $query->where('status', $status);
+ *     │ + return $query->whereIn('status', Arr::wrap($status));
  *   ╭─ Bash ──────────────────────────────────────────────────────────────╮
  *   │ make test ARGS='--filter=OrderFilterTest'                           │
  *   ╰─────────────────────────────────────────────────────────────────────╯
@@ -40,12 +44,26 @@ use Celyes\RalphPhp\Support\Excerpt;
  *   ⏹ done · 7 turns · 42.1s · $0.1831
  * ```
  *
+ * **What the colour is doing.** The run's output is minutes of somebody else's
+ * session around a few lines that are the point of it, so the weight of a line
+ * says how much it is asking for: the reasoning in light grey, because it is
+ * good to see and is not what a reader is waiting for; the agent's own words and
+ * what a call came back with in white, because they are
+ * ({@see \Celyes\RalphPhp\Console\Style::reasoning()},
+ * {@see \Celyes\RalphPhp\Console\Style::result()}); the glyphs, the rims and the
+ * subjects dimmed, because they are scaffolding. A change to a file is the
+ * diff's own red and green, which is the one presentation of a change every
+ * reader already knows.
+ *
  * **The command gets a box because it is the one thing that is not the agent's
  * own business.** Everything else here happens inside a session; a command runs
  * a program in the user's repository, and a person watching a loop work on
  * their project should be able to find it in the scrollback without reading the
  * prose around it. A box is what makes it findable at a glance, which is the
- * whole of the reason — it is not decoration, and nothing else gets one.
+ * whole of the reason — it is not decoration, and nothing else gets one. An
+ * edit touches the user's checkout too and still does not get one: a box has to
+ * pad every line to its width, and code wrapped to 70 columns is code whose `-`
+ * and `+` no longer line up. A rule down the left is what marks it instead.
  *
  * **Under `--verbose` it says nothing.** The whole feed is already on the
  * screen there ({@see TerminalSink}), rendered line by line by the adapter that
@@ -92,6 +110,16 @@ final class ActivitySink implements OutputSink
      */
     private const int LINE_WIDTH = 90;
 
+    /**
+     * How many lines of one block of reasoning are shown.
+     *
+     * Enough to follow what the agent is weighing, and short enough that a model
+     * which reasons for a page at a time does not push the work off the screen.
+     * The session's own stream is in the attempt's log in full, thinking
+     * included ({@see LogFile}).
+     */
+    private const int THINKING_LINES = 12;
+
     public function __construct(private readonly Output $output)
     {
     }
@@ -131,10 +159,11 @@ final class ActivitySink implements OutputSink
 
         match ($activity->kind()) {
             ActivityKind::Session => $this->line($style->muted($activity->text())),
-            ActivityKind::Thinking => $this->line($style->muted('✻ thinking…')),
-            ActivityKind::Response => $this->said($activity->text()),
+            ActivityKind::Thinking => $this->thinking($activity->text(), $style),
+            ActivityKind::Response => $this->said($activity->text(), $style),
             ActivityKind::Command => $this->box($activity->name(), $activity->text(), $style),
             ActivityKind::ToolCall => $this->call($activity, $style),
+            ActivityKind::Change => $this->change($activity->text(), $style),
             ActivityKind::ToolResult => $this->result($activity->text(), $style),
             ActivityKind::Outcome => $this->line($style->muted('⏹ ' . $activity->text())),
             ActivityKind::Problem => $this->line($style->warn('⚠ ' . $activity->text())),
@@ -169,8 +198,47 @@ final class ActivitySink implements OutputSink
      * which parts are the package's. Blank lines inside the message are kept,
      * because a message whose paragraphs ran together would be harder to read
      * than one that takes four lines.
+     *
+     * In white, as the thing on the screen most worth reading
+     * ({@see Style::result()}). Each line is styled on its own rather than the
+     * message as a whole, because a sequence closed by the newline inside it
+     * would leave every line after the first unstyled.
      */
-    private function said(string $text): void
+    private function said(string $text, Style $style): void
+    {
+        $this->paragraph($text, $style->result(...));
+    }
+
+    /**
+     * The model reasoning: that it is, and then what about.
+     *
+     * The fact first and without the words, as soon as the block opens, because
+     * a watcher asking whether the agent is alive should not have to wait for
+     * the paragraph. The reasoning itself follows when the message carrying it
+     * arrives, in light grey and bounded: it is good to see, it is not what the
+     * reader is waiting for, and a model can reason for a page at a time
+     * ({@see Style::reasoning()}). What is cut is in the attempt's log, which
+     * holds the session's own stream in full.
+     */
+    private function thinking(string $words, Style $style): void
+    {
+        if (trim($words) === '') {
+            $this->line($style->reasoning('✻ thinking…'));
+
+            return;
+        }
+
+        $this->paragraph($words, $style->reasoning(...), self::THINKING_LINES);
+    }
+
+    /**
+     * A block of somebody else's prose, under the run's indent, in one style.
+     *
+     * @param callable(string): string $as how each of its lines reads
+     * @param int|null $limit how many lines may be shown, or null for all of
+     *        them
+     */
+    private function paragraph(string $text, callable $as, ?int $limit = null): void
     {
         $text = trim($text);
 
@@ -178,9 +246,54 @@ final class ActivitySink implements OutputSink
             return;
         }
 
-        foreach (preg_split('/\r?\n/', $text) ?: [] as $line) {
-            $this->output->line(trim($line) === '' ? '' : '  ' . $line);
+        $lines = preg_split('/\r?\n/', $text) ?: [];
+
+        if ($limit !== null && count($lines) > $limit) {
+            $lines = [...array_slice($lines, 0, $limit), '…'];
         }
+
+        foreach ($lines as $line) {
+            $this->output->line(trim($line) === '' ? '' : '  ' . $as($line));
+        }
+    }
+
+    /**
+     * The code a call is changing, under the call that is changing it.
+     *
+     * A rule down the left rather than a box ({@see self::box()}), the diff's
+     * own red and green for the two halves of the change, and the lines exactly
+     * as {@see \Celyes\RalphPhp\Support\Diff} read them off the call — their own
+     * indentation included, because the indentation is part of what a reader is
+     * comparing.
+     */
+    private function change(string $diff, Style $style): void
+    {
+        foreach (preg_split('/\r?\n/', $diff) ?: [] as $line) {
+            if ($line === '') {
+                continue;
+            }
+
+            $this->output->line('    ' . $style->muted('│ ') . self::code($line, $style));
+        }
+    }
+
+    /**
+     * One line of a diff, in the colour its marker asks for.
+     *
+     * Anything that is not a marked line is the ellipsis standing for the lines
+     * left out, which is the package talking rather than code.
+     */
+    private static function code(string $line, Style $style): string
+    {
+        if (str_starts_with($line, '+')) {
+            return $style->added($line);
+        }
+
+        if (str_starts_with($line, '-')) {
+            return $style->removed($line);
+        }
+
+        return $style->muted($line);
     }
 
     /**
@@ -200,6 +313,12 @@ final class ActivitySink implements OutputSink
 
     /**
      * What a call came back with, under the call it answers.
+     *
+     * The glyph that ties it to the call above is scaffolding and is dimmed; the
+     * text is the answer and is not ({@see Style::result()}). Whether a call
+     * worked is the question a reader is following a session with, and in a
+     * screen of dimmed lines the one line that answers it should not be dimmed
+     * too.
      */
     private function result(string $text, Style $style): void
     {
@@ -209,7 +328,7 @@ final class ActivitySink implements OutputSink
             return;
         }
 
-        $this->output->line('    ' . $style->muted('⎿ ' . $text));
+        $this->output->line('    ' . $style->muted('⎿ ') . $style->result($text));
     }
 
     /**
@@ -235,7 +354,12 @@ final class ActivitySink implements OutputSink
         foreach ($lines as $line) {
             $this->line(
                 $style->muted('│ ')
-                . $line . str_repeat(' ', max(0, self::BOX_WIDTH - self::width($line)))
+                // The rim is scaffolding and the command is not: it is the one
+                // line in a session that says what is about to happen to the
+                // user's repository, which puts it with the answers rather than
+                // with the furniture ({@see Style::result()}). Styled inside the
+                // padding, since the padding is measured on the plain text.
+                . $style->result($line) . str_repeat(' ', max(0, self::BOX_WIDTH - self::width($line)))
                 . $style->muted(' │'),
             );
         }

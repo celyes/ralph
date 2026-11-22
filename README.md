@@ -21,9 +21,7 @@ which works in your checkout, on the branch you have checked out; then it runs
 your verification commands itself, and only then ticks the box. When something
 needs a person, it stops and says so.
 
-**It does nothing to Git.** No branch, no commit, no stash, no push. What a run
-leaves behind is changes in your working tree and ticked boxes in your
-checklist, so reviewing a run is `git diff` and committing it is yours to do.
+**It does almost nothing to Git.** No branch, no stash, no push. only committing your work and it can be disabled if you ask for no committing. What a run leaves behind is a commit with a meaningful message for a given task, or changes in your working tree in case you explicitly set [`git.commit_on_success`](#committing-each-task) to false.
 
 **The loop owns the work; the agent only implements it.** Task selection, state
 and verification belong to Ralph PHP. That split is what makes a run bounded,
@@ -84,12 +82,13 @@ run](#bailing-out-of-a-run).
 
 ### What it never does
 
-- **It never touches Git.** Nothing of yours is branched, stashed, committed,
-  discarded or pushed. The agent's changes sit in your working tree exactly as
-  it left them, and the one file Ralph PHP writes itself is the checkbox of a
-  task that passed.
+- **It never touches Git unasked.** Nothing of yours is branched, stashed,
+  discarded or pushed, and nothing is committed unless you turned
+  [`git.commit_on_success`](#committing-each-task) on. The agent's changes sit in
+  your working tree exactly as it left them, and the one file Ralph PHP writes
+  itself is the checkbox of a task that passed.
 - **It never merges, deploys, or opens a pull request.** It leaves changes for
-  you to read and commit.
+  you to read, and at most commits them on the branch you are already on.
 - **It never takes the agent's word for it.** A zero exit code, a confident
   summary, or a checkbox the agent ticked itself is not a completed task — only
   passing checks are.
@@ -158,6 +157,7 @@ run-20261111-222204-dcc43e: 1 of 1 tasks completed with codex, 0 remaining — e
 - [Limitations](#limitations)
 - [Why so few dependencies](#why-so-few-dependencies)
 - [Development](#development)
+- [Changelog](CHANGELOG.md)
 - [License](#license)
 
 ## Requirements
@@ -166,7 +166,7 @@ run-20261111-222204-dcc43e: 1 of 1 tasks completed with codex, 0 remaining — e
 | --- | --- |
 | PHP | 8.3 or newer |
 | Extensions | `json`, `mbstring`, `pdo`, `pdo_sqlite` (required); `pcntl`, `posix` (recommended — see below) |
-| Git | not required — Ralph PHP never runs it. You will want it to read and commit what a run produces |
+| Git | not required by default — Ralph PHP runs it only for `git.commit_on_success`. You will want it anyway, to read and commit what a run produces |
 | Platform | Linux and WSL are the supported and tested targets |
 | An agent | the Codex CLI (0.40+) or the Claude Code CLI (2.0+), authenticated |
 
@@ -477,6 +477,9 @@ any work starts.
   },
   "logs": {
     "wipe_on_success": false
+  },
+  "git": {
+    "commit_on_success": false
   }
 }
 ```
@@ -495,6 +498,7 @@ any work starts.
 | `checks[].timeout` | `600` | seconds one check may run |
 | `limits.*` | see above | see [Limits](#limits) |
 | `logs.wipe_on_success` | `false` | whether a successful task's own log files are deleted once its completion is durable; see [Log retention](#logs-and-diagnostics) |
+| `git.commit_on_success` | `false` | whether each task that passes is committed for you, with the task in the message; see [Committing each task](#committing-each-task) |
 
 Commands are argument *arrays*, not shell strings: nothing is passed through a
 shell, so a task description cannot become part of a command line.
@@ -505,12 +509,13 @@ Three paths are deliberately **not** configurable: `.ralph/runtime/state.sqlite`
 executes). A configuration that could redirect any of them would be a
 configuration that can lose a task's history or change which code a run loads.
 
-There is no `git` section and no `workspace` section. Earlier releases had both:
-a base reference, a branch prefix, a per-task or shared branch strategy, a push
-remote, and commands to install dependencies into a fresh worktree. None of it
-exists any more — the work happens in your checkout, so there is nothing to
-prepare and nothing to publish. A configuration file that still carries either
-section is refused by name, which is the quickest way to find out.
+The `git` section has one setting, `commit_on_success`, and there is no
+`workspace` section. Earlier releases had far more of both: a base reference, a
+branch prefix, a per-task or shared branch strategy, a push remote, and commands
+to install dependencies into a fresh worktree. None of that exists any more —
+the work happens in your checkout, so there is nothing to prepare and nothing to
+publish — and a configuration file that still carries one of those settings is
+refused by name, which is the quickest way to find out.
 
 ## Agent setup
 
@@ -685,8 +690,10 @@ Notes worth having in advance:
 
 **The work happens where you are.** The agent is started in your project
 directory, on whatever branch you have checked out, and your `checks` are run in
-the same place. There is no worktree, no branch, no commit and no push: Ralph
-PHP does not run `git` at all.
+the same place. There is no worktree, no branch and no push, and by default no
+commit either: out of the box Ralph PHP does not run `git` at all. Turning
+`git.commit_on_success` on adds one commit per finished task and nothing else —
+see [Committing each task](#committing-each-task) below.
 
 What a finished run leaves behind is therefore ordinary:
 
@@ -737,6 +744,76 @@ looking for.
 **No remote is ever contacted.** Publication was an earlier release's feature and
 is gone with the rest of the Git work. Pushing what a run produced is a `git
 push` you make after reading it.
+
+### Committing each task
+
+The cost above that bites hardest is the first one: three tasks in one run are
+one diff, and "which of these changes belongs to which task?" is a question your
+repository cannot answer the next morning. One setting answers it:
+
+```json
+{"git": {"commit_on_success": true}}
+```
+
+With it on, a task that passes is committed as soon as its box is ticked:
+
+```console
+$ git log --oneline
+a1b2c3d TASK-7F3A1C09: Document the import command in the README
+9e8d7c6 TASK-19E0214A: Add a --dry-run option to the import command
+3f1e0a2 Set up the project
+```
+
+Each message carries the task in its subject, what the work rested on in its
+body, and trailers a program can read:
+
+```
+TASK-19E0214A: Add a --dry-run option to the import command
+
+Carried out by codex on attempt 2, and committed by Ralph PHP because
+git.commit_on_success is on.
+
+Verified by the package, not by the agent: 2 of 2 checks passed in 31.4s
+(tests, analyse).
+
+Ralph-Task: TASK-19E0214A
+Ralph-Run: RUN-20261122T093014Z
+```
+
+So `git log --format='%(trailers:key=Ralph-Task,valueonly)'` recovers which task
+a commit belongs to long after `.ralph/runtime/` has been deleted, and
+`git revert` undoes one task at a time.
+
+**What it commits, and when.** Everything in the project directory that your
+`.gitignore` does not cover — the agent's edits, the files it added, and the
+ticked checkbox if you track `.ralph/tasks.md`. `.ralph/runtime/` is ignored by
+`ralph init`, so the run's own logs and state stay out. The commit is made
+*after* the checks have passed, the pass's row is written and the box is ticked,
+which is why the commit holds the tick; nothing is committed for a task that
+failed, blocked or was interrupted, and a task that changed nothing makes no
+empty commit.
+
+**What it does not change.** Not what completes a task: the checks decide that,
+exactly as they do with the setting off. A commit Ralph PHP cannot make — no
+author identity configured, a `pre-commit` hook that says no, `git` not
+installed — costs the commit and nothing else. The task stays verified and
+checked off, the changes stay in your checkout, and the run says so:
+
+```console
+not committed: git refused the commit — Author identity unknown
+```
+
+**Three things to know before you turn it on.**
+
+- **Start from a clean working tree.** Nothing distinguishes the agent's changes
+  from changes that were already there, so uncommitted work of your own goes
+  into the task's commit with them.
+- **Your hooks run.** No `--no-verify` is passed: a commit made here is one your
+  repository would have accepted. A `pre-commit` hook that rewrites files will
+  rewrite these, and one that rejects is a refusal reported as above.
+- **The author is you.** The repository's own `user.name` and `user.email` are
+  used; Ralph PHP passes no identity of its own, so these commits are attributed
+  exactly as a commit you made by hand would be.
 
 ## Context and memory
 
@@ -792,10 +869,10 @@ one command under `checks` is what turns the tick back into evidence:
 - **A checkbox write that fails** leaves the work and the passing checks as they
   are and the task pending finalisation, so the next run writes only the
   checklist update.
-- **A task that needed no change** completes if the checks pass: with nothing
-  committed by the package there is no empty commit to avoid, and an agent that
+- **A task that needed no change** completes if the checks pass: an agent that
   reports a candidate implementation over an unchanged project is taken at the
-  checks' word rather than at its own.
+  checks' word rather than at its own, and no empty commit is made for it even
+  with `git.commit_on_success` on.
 
 ## Limits
 
@@ -969,7 +1046,8 @@ everything else is the agent's.
 **One exception, for Claude Code.** That CLI's session arrives as a machine
 format, so what reaches your terminal and the log is Ralph PHP's rendering of
 its events rather than the bytes it printed — the glyph lines (`⏺`, `  ⎿`, `✻`,
-`✓ done`) are composed by this package out of what each event said. The agent's
+`✓ done`) and the `-`/`+` lines under an edit are composed by this package out
+of what each event said. The agent's
 own words inside them are the agent's, verbatim and unredacted as above, and a
 line the CLI printed as plain text is passed through untouched, which is how a
 usage limit reached before the session started stays visible. The underlying
@@ -1003,10 +1081,18 @@ run-20261120-143012-6dbf6f: claude (adapter "claude", selected by the project co
   waiting for the agent
   claude claude-sonnet-4-5 · session 1a2b3c4d
   ✻ thinking…
+  The command builds its own writer, so a dry run has to be decided there
+  rather than at the call site.
   I'll start by reading the import command and the tests around it.
 
   ⏺ Read(src/Console/Command/ImportCommand.php)
     ⎿ 1→<?php declare(strict_types=1); namespace App\Console\Command; use …
+  ⏺ Edit(src/Console/Command/ImportCommand.php)
+    │ -         $this->writer()->save($order);
+    │ +         if (! $this->option('dry-run')) {
+    │ +             $this->writer()->save($order);
+    │ +         }
+    ⎿ The file has been updated.
   ╭─ Bash ─────────────────────────────────────────────────────────────────╮
   │ make test ARGS='--filter=ImportCommandTest'                            │
   ╰────────────────────────────────────────────────────────────────────────╯
@@ -1039,15 +1125,15 @@ agent running for twenty minutes, and a terminal that said nothing over that
 stretch would be indistinguishable from a run that had hung. So a quiet run
 names the phase it is in — the same words `ralph status` uses — and then says
 what the agent is doing as it does it: the session it opened, that it is
-thinking, each tool it calls and what came back, each message it writes, and how
-the session ended.
+thinking and what it thought, each tool it calls and what came back, the code
+each edit changes, each message it writes, and how the session ended.
 
 **What it shows is the shape of the session, not its transcript.** A modern
 coding CLI reports itself as a machine format — one JSON object per line — and
 none of that reaches your terminal: the events are read, and what is printed is
-one line per tool call, the agent's own messages as it writes them, and a
-one-line excerpt of what each call returned. The whole feed is still in the
-attempt's log either way.
+one line per tool call, the diff of each edit, the agent's own messages as it
+writes them, and a one-line excerpt of what each call returned. The whole feed
+is still in the attempt's log either way.
 
 **A command the agent runs is drawn in a box.** It is the one thing in a session
 that is not the agent's own business — everything else happens inside its
@@ -1063,6 +1149,33 @@ where you can find it in the scrollback without reading the prose around it:
 A command of several lines keeps the breaks it came with, because a heredoc
 re-flowed is no longer the thing that is about to run, and a line too long for
 the box is wrapped into it rather than hanging out of it. Nothing else is boxed.
+
+**An edit shows the code it changes.** A call line says which file and nothing
+about what happened to it, so the call's own input is read back into the two
+halves of a diff and printed under it — the lines that went in red, the lines
+that came in green, each with the indentation the agent wrote:
+
+```
+  ⏺ Edit(src/Console/Command/ImportCommand.php)
+    │ -         $this->writer()->save($order);
+    │ +         if (! $this->option('dry-run')) {
+    │ +             $this->writer()->save($order);
+    │ +         }
+```
+
+A rule down the left rather than a box, because code padded to a box's width is
+code whose `-` and `+` no longer line up. A long change is cut short with an `…`
+and a long line is cut to the width of the terminal's first eighty columns or
+so; the attempt's log holds the session in full. A call that is not changing
+code — a read, a search, a command — gets no diff at all, which is most calls:
+what earns one is the shape of the call's input rather than the name of its
+tool, so a CLI whose edit tool is called something else is read the same way.
+
+**Thinking is shown, and shown quietly.** A block of reasoning is announced as
+it opens — `✻ thinking…`, before any of the words exist — and the words follow
+in light grey once the message carrying them arrives, up to a dozen lines of
+them. That is deliberately the lightest thing on your screen: it is worth
+seeing what the agent is weighing, and it is not what you are waiting for.
 
 **An agent whose output cannot be read still gets a heartbeat.** The reading
 above is per adapter, and an agent that prints prose rather than events — Codex,
@@ -1184,11 +1297,23 @@ given a newline the other one owed.
 Ralph PHP colours the lines it writes itself: the heading over each task a run
 takes on, the outcome of a task and of the run, the verdict of each preflight
 check, the state column of `ralph status`, the subject of each `--- ` note
-in a run's progress output, and the lines that say what the agent is doing —
-the glyphs, the tool names and the box around a command, with the agent's own
-words left in the terminal's own colour. Labels are dimmed so values stand out,
-and a blank line goes after everything the package says, so an agent's last
-line of output and the loop's next step never read as one block of text.
+in a run's progress output, and the lines that say what the agent is doing.
+Labels are dimmed so values stand out, and a blank line goes after everything
+the package says, so an agent's last line of output and the loop's next step
+never read as one block of text.
+
+**In a session, the weight of a line says how much it is asking of you.** A run
+is minutes of somebody else's work around a few lines that are the point of it,
+so the account of an attempt is written as a hierarchy rather than as a wall of
+one colour:
+
+| What | How it reads | Why |
+| --- | --- | --- |
+| The model's reasoning | light grey | Good to see, and not what you are waiting for. |
+| The agent's own words, what a call came back with, the command inside a box | white | The answers, and the one thing about to touch your checkout. |
+| Glyphs, box rims, the subject of a call, the session and outcome lines | dimmed | Scaffolding that holds the rest in place. |
+| A line of code being removed, a line being added | red, green | The diff's own convention, which you already read. |
+| A warning or an error inside the session | yellow | It wants you, now or later. |
 
 A coloured line is the same line with sequences around its fields: removing
 them gives the plain output byte for byte, so nothing is said in colour alone.
@@ -1250,7 +1375,7 @@ safe to run.
 | What you see | What it means | What to do |
 | --- | --- | --- |
 | Exit 78 from `ralph preflight` | Something about the machine or project is missing: a PHP extension, the agent's executable, its credentials, a check command that cannot be resolved. | The report names each failing check and what it expected. Fix those and run `preflight` again — it writes nothing and starts no agent. |
-| A configuration file is refused for an unknown setting `git` or `workspace` | Those sections were removed with the package's Git work. | Delete them. Branches, commits, pushes and worktree preparation are gone; see [Your checkout](#your-checkout). |
+| A configuration file is refused for an unknown setting in `git`, or for a `workspace` section | Most of that configuration was removed with the package's Git work; `git.commit_on_success` is all that is left of it. | Delete the rest. Base references, branch prefixes, pushes and worktree preparation are gone; see [Your checkout](#your-checkout). |
 | A run says `waiting for the agent` and the lines under it keep arriving | The agent is working, and a quiet run shows what it is doing — thinking, the tools it calls, the commands it runs, its own messages — rather than its whole output. | Nothing is wrong: the task's result arrives when the agent finishes. Run with `--verbose` for the whole session instead, or read `ralph logs TASK-ID` afterwards. |
 | A run says `waiting for the agent` and then nothing at all for a long time | The agent has printed nothing since it started, so there is nothing to report about it. It may be thinking, or it may be stuck. | `ralph logs TASK-ID` from another terminal shows whatever did arrive. The attempt's own timeout (`limits.task_timeout`) ends it either way; Ctrl+C stops it now — the attempt is recorded as cancelled rather than failed — and `ralph resume` picks the task up. |
 | A run says another runner holds the repository | A `ralph run` is in progress elsewhere, or one died without releasing the lock. | Look for the other process. Once it is gone, `ralph resume` confirms it has stopped and takes over. |
@@ -1258,8 +1383,9 @@ safe to run.
 | Exit 75, "waiting for a person" | The agent asked a question, or the task changed under the pass that was working on it. | Read the last line of output and `ralph logs TASK-ID`. Resolve the question — usually by rewriting the task to answer it — then `ralph retry TASK-ID`. |
 | Exit 130 | The run was interrupted. The work is preserved. | `ralph resume`. It continues from the phase the task stopped in and never repeats earlier phases. |
 | Exit 124 | A configured limit stopped the run while tasks remained. | Nothing is wrong. Run `ralph run` again, or raise `limits.iterations` / `limits.run_timeout`. |
-| A task is done but nothing is committed | Nothing ever is: the package leaves its work in the working tree. | `git diff` to read it, then commit it yourself. |
-| A run's changes are mixed with your own | Everything happens in one checkout, so one diff holds both. | Start runs from a clean working tree, and commit between runs. |
+| A task is done but nothing is committed | By default nothing is: the package leaves its work in the working tree. | `git diff` to read it, then commit it yourself — or set `git.commit_on_success` to have each task committed as it finishes. |
+| A task is done and the commit was refused | Git would not make it: usually no `user.name`/`user.email` configured, or a `pre-commit` hook that rejected it. | The line names what Git said. The task is verified and checked off and its changes are still in the checkout, so fix the cause and commit by hand; the work is never repeated. |
+| A run's changes are mixed with your own | Everything happens in one checkout, so one diff holds both — and with `git.commit_on_success` on, one commit holds both. | Start runs from a clean working tree, and commit between runs. |
 | The run pauses saying a task changed | The task file was edited while the run was working on it. | Leave `.ralph/tasks.md` alone during a run. Reconcile the edit, then run again. |
 | A box is ticked but `ralph status` calls it yours, not the runner's | The box was ticked by hand or by an agent, with no passing checks behind it. | Nothing to fix, but nothing is vouched for either. Untick it to have the loop do the work and earn the tick. |
 
@@ -1268,18 +1394,21 @@ safe to run.
 Worth knowing before you rely on it.
 
 - **Read every change.** Passing checks are evidence for review, not proof that
-  a natural-language requirement was satisfied. Nothing here commits, merges or
-  publishes anything.
+  a natural-language requirement was satisfied. Nothing here merges or publishes
+  anything, and nothing commits unless you asked it to.
 - **Nothing is isolated.** One task at a time, all of them in your checkout: a
   later task sees what the earlier ones did and inherits their mistakes just as
   readily, and a run's changes arrive as one diff mixed with whatever was
   already uncommitted. There is no parallel execution and no per-task
   separation to fall back on.
-- **There is no undo.** The package writes no commit, so there is no commit to
-  revert: `git checkout -- .` is the only way back and it takes the run's work
-  with it. Commit anything you would hate to lose before a run.
-- **No commits, branches, pushes, merges, deployments or pull requests**, and no
-  generating a task list from a product idea.
+- **There is usually no undo.** By default the package writes no commit, so
+  there is no commit to revert: `git checkout -- .` is the only way back and it
+  takes the run's work with it. Commit anything you would hate to lose before a
+  run — or turn `git.commit_on_success` on, which makes `git revert` the undo,
+  one task at a time.
+- **No branches, pushes, merges, deployments or pull requests**, no commit
+  beyond the opt-in one per finished task on the branch you are already on, and
+  no generating a task list from a product idea.
 - **Agent CLIs move.** The invocations were exercised against Codex 0.4x and
   Claude Code 2.1.226. A newer CLI that renames a flag is a problem preflight
   will catch at the version floor, not one it can adapt to.

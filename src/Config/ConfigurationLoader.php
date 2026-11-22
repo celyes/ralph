@@ -42,6 +42,7 @@ final class ConfigurationLoader
         'checks',
         'limits',
         'logs',
+        'git',
     ];
 
     /**
@@ -144,6 +145,7 @@ final class ConfigurationLoader
             $this->checks($raw),
             Limits::fromRaw($raw->section('limits')),
             LogSettings::fromRaw($raw->section('logs')),
+            GitSettings::fromRaw($raw->section('git')),
         ));
     }
 

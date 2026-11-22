@@ -54,14 +54,15 @@ final class Activity
     }
 
     /**
-     * The model is reasoning.
+     * The model is reasoning, or has reasoned.
      *
-     * No text, because the reasoning is not what is being reported
-     * ({@see ActivityKind::Thinking}).
+     * Without words it is the fact that a block of reasoning has begun, which is
+     * what a watcher of a session that has gone quiet is asking about; with them
+     * it is the reasoning itself ({@see ActivityKind::Thinking}).
      */
-    public static function thinking(): self
+    public static function thinking(string $words = ''): self
     {
-        return new self(ActivityKind::Thinking, '');
+        return new self(ActivityKind::Thinking, $words);
     }
 
     /**
@@ -86,6 +87,18 @@ final class Activity
     public static function toolCall(string $tool, string $subject): self
     {
         return new self(ActivityKind::ToolCall, $subject, $tool);
+    }
+
+    /**
+     * The code a call is changing, as the lines of a diff.
+     *
+     * @param string $file the path being changed, as the call named it
+     * @param string $diff the lines {@see \Celyes\RalphPhp\Support\Diff} read
+     *        off the call, one per line and each marked `-` or `+`
+     */
+    public static function change(string $file, string $diff): self
+    {
+        return new self(ActivityKind::Change, $diff, $file);
     }
 
     /**

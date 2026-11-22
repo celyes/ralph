@@ -130,6 +130,9 @@ final class ConfigurationLoaderTest extends TestCase
             'logs' => [
                 'wipe_on_success' => true,
             ],
+            'git' => [
+                'commit_on_success' => true,
+            ],
         ]);
 
         $config = (new ConfigurationLoader())->load($this->project->root());
@@ -154,6 +157,9 @@ final class ConfigurationLoaderTest extends TestCase
 
         self::assertTrue($config->logs()->wipesOnSuccess());
         self::assertFalse($config->logs()->retainsEverything());
+
+        self::assertTrue($config->git()->commitsOnSuccess());
+        self::assertFalse($config->git()->leavesChangesUncommitted());
 
         self::assertCount(2, $config->checks());
         self::assertSame('unit', $config->checks()[0]->name());
@@ -315,6 +321,48 @@ final class ConfigurationLoaderTest extends TestCase
             '"logs.wipe_on_success" must be true or false, a string given.',
             $this->loadFailure()->getMessage(),
         );
+    }
+
+    /**
+     * For the reason the log-wiping flag is not coerced, and with more at stake:
+     * `"false"` is truthy, and a project that meant to keep its work in the
+     * working tree would find it committed.
+     */
+    #[Test]
+    public function a_committing_flag_written_as_a_string_is_not_coerced(): void
+    {
+        $this->project->writeConfigArray(['git' => ['commit_on_success' => 'false']]);
+
+        self::assertStringContainsString(
+            '"git.commit_on_success" must be true or false, a string given.',
+            $this->loadFailure()->getMessage(),
+        );
+    }
+
+    #[Test]
+    public function a_misspelled_git_setting_is_rejected_with_its_full_path(): void
+    {
+        $this->project->writeConfigArray(['git' => ['commit_on_sucess' => true]]);
+
+        $exception = $this->loadFailure();
+
+        self::assertStringContainsString('unknown setting "git.commit_on_sucess".', $exception->getMessage());
+        self::assertContains('Did you mean "commit_on_success"?', $exception->hints());
+    }
+
+    /**
+     * Nothing is committed unless a project says so: the setting a run would
+     * change a repository's history with is the one that must not default on.
+     */
+    #[Test]
+    public function committing_is_off_in_a_project_that_says_nothing_about_git(): void
+    {
+        $this->project->writeConfigArray([]);
+
+        $config = (new ConfigurationLoader())->load($this->project->root());
+
+        self::assertFalse($config->git()->commitsOnSuccess());
+        self::assertTrue($config->git()->leavesChangesUncommitted());
     }
 
     #[Test]

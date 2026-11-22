@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Celyes\RalphPhp\Run;
 
+use Celyes\RalphPhp\Git\Commit;
+use Celyes\RalphPhp\Git\CommitRefusal;
 use Celyes\RalphPhp\State\AgentRecord;
 use Celyes\RalphPhp\State\FailureEvidence;
 use Celyes\RalphPhp\State\GenerationRecord;
@@ -49,9 +51,10 @@ use Celyes\RalphPhp\Verification\VerificationReport;
  * **What a clean record still is not.** It says the configured checks passed in
  * the user's checkout with this work in it, not that any of them tests what the
  * task asked for, and not that the changes have been reviewed. The work is left
- * uncommitted in the working tree (section K, item 1), so the diff is there to
- * be read; that limit is stated in {@see self::toMarkdown()} where a reader
- * meets it rather than only here.
+ * uncommitted in the working tree (section K, item 1) unless the project asked
+ * for a commit with `git.commit_on_success`, so either the diff or the commit is
+ * there to be read; that limit is stated in {@see self::toMarkdown()} where a
+ * reader meets it rather than only here.
  */
 final class CompletionEvidence
 {
@@ -63,6 +66,10 @@ final class CompletionEvidence
      *        null while the condition is still being asked
      * @param string|null $recordPath where this was written for a person to
      *        read, when it was
+     * @param Commit|null $commit what committing the work came to, for a
+     *        project with `git.commit_on_success` on; null for every other
+     *        project, which is the default and is why the record's account of
+     *        where the work is has two forms
      */
     private function __construct(
         private readonly GenerationRecord $record,
@@ -73,6 +80,7 @@ final class CompletionEvidence
         private readonly string $checklistPath,
         private readonly ?CheckboxEdit $edit,
         private readonly ?string $recordPath,
+        private readonly ?Commit $commit = null,
     ) {
     }
 
@@ -111,6 +119,7 @@ final class CompletionEvidence
             $this->checklistPath,
             $edit,
             $this->recordPath,
+            $this->commit,
         );
     }
 
@@ -128,6 +137,31 @@ final class CompletionEvidence
             $this->checklistPath,
             $this->edit,
             $recordPath,
+            $this->commit,
+        );
+    }
+
+    /**
+     * The same evidence, with what committing the work came to.
+     *
+     * Separate from the tick, and after it, because that is the order the two
+     * happen in: the box is what the checks earn, and the commit is what a
+     * project that asked for one gets once the box is written. A commit that was
+     * refused is kept too — a record saying Git would not take the work is the
+     * record a reader needs most.
+     */
+    public function committed(Commit $commit): self
+    {
+        return new self(
+            $this->record,
+            $this->description,
+            $this->attempt,
+            $this->verification,
+            $this->claim,
+            $this->checklistPath,
+            $this->edit,
+            $this->recordPath,
+            $commit,
         );
     }
 
@@ -217,6 +251,23 @@ final class CompletionEvidence
     }
 
     /**
+     * What committing the work came to, or null for a project that did not ask
+     * for a commit.
+     */
+    public function commit(): ?Commit
+    {
+        return $this->commit;
+    }
+
+    /**
+     * Whether the work was committed.
+     */
+    public function wasCommitted(): bool
+    {
+        return $this->commit?->wasMade() ?? false;
+    }
+
+    /**
      * Every condition on ticking a box that this pass has not met, worst first.
      *
      * Empty means the box may be ticked.
@@ -274,6 +325,14 @@ final class CompletionEvidence
             return sprintf('the task is not checked off: %s', $this->unmet()[0]);
         }
 
+        if ($this->wasCommitted()) {
+            return sprintf(
+                '%s, and the work is committed as %s for review',
+                $this->verification->describe(),
+                (string) $this->commit?->shortSha(),
+            );
+        }
+
         return sprintf(
             '%s, and the work is in the working tree for review',
             $this->verification->describe(),
@@ -298,6 +357,10 @@ final class CompletionEvidence
             $this->checklistPath,
             $this->edit === null ? ' — not written yet' : sprintf(' line %d, now checked', $this->edit->line()),
         );
+
+        if ($this->commit !== null) {
+            $details[] = 'commit: ' . $this->commit->describe();
+        }
 
         return $details;
     }
@@ -348,7 +411,9 @@ final class CompletionEvidence
     public function describe(): string
     {
         if ($this->isEarned()) {
-            return 'completed: verified in the working tree';
+            return $this->wasCommitted()
+                ? 'completed: verified, and committed as ' . (string) $this->commit?->shortSha()
+                : 'completed: verified in the working tree';
         }
 
         return sprintf(
@@ -402,6 +467,7 @@ final class CompletionEvidence
             'verification' => $this->verification->toArray(),
             'claim' => $this->claim->toStorage(),
             'record' => $this->recordPath,
+            'commit' => $this->commit?->toArray(),
         ];
     }
 
@@ -521,13 +587,39 @@ final class CompletionEvidence
     }
 
     /**
-     * Where the work is, which since section K, item 1 is one answer for every
-     * pass: in the user's checkout, uncommitted, on whatever branch they had
-     * checked out.
+     * Where the work is.
+     *
+     * Since section K, item 1 that is one answer for every pass — in the user's
+     * checkout, on whatever branch they had checked out — and since
+     * `git.commit_on_success` there are two forms of it: left in the working
+     * tree, which is the default, or recorded as a commit of its own. A reader
+     * is told which, because what they do next differs entirely.
      */
     private function changesSection(): string
     {
-        return implode("\n", [
+        if ($this->commit !== null && $this->commit->wasMade()) {
+            return implode("\n", [
+                '## The changes',
+                '',
+                sprintf(
+                    'Committed as `%s`, because this project has `git.commit_on_success` on. The agent '
+                        . 'worked in this checkout, on the branch you had checked out, the checks above '
+                        . 'passed with its changes in place, and the commit was made after that and '
+                        . 'after the box was ticked. Nothing was branched and nothing was pushed.',
+                    (string) $this->commit->sha(),
+                ),
+                '',
+                sprintf('- read it with `git show %s`', (string) $this->commit->shortSha()),
+                sprintf(
+                    '- %s went into it: %s',
+                    count($this->commit->paths()) === 1 ? '1 path' : count($this->commit->paths()) . ' paths',
+                    implode(', ', array_map(static fn (string $path): string => '`' . $path . '`', $this->commit->paths())),
+                ),
+                sprintf('- `git revert %s` is what undoes it, and it undoes the work of this task', (string) $this->commit->shortSha()),
+            ]);
+        }
+
+        $lines = [
             '## The changes',
             '',
             'Nothing was branched, committed or pushed. The agent worked in this checkout, on the '
@@ -536,7 +628,19 @@ final class CompletionEvidence
             '- read them with `git diff` (and `git status` for files it added)',
             '- commit them yourself when you are satisfied with them',
             '- `git checkout -- .` is what undoes them, and it undoes the work of this task',
-        ]);
+        ];
+
+        // A project that asked for a commit and did not get one is owed the
+        // reason here, where it is reading about where its work ended up.
+        if ($this->commit !== null && $this->commit->refusal() === CommitRefusal::Refused) {
+            $lines[] = '';
+            $lines[] = sprintf(
+                'This project has `git.commit_on_success` on, and no commit was made: %s.',
+                (string) $this->commit->detail(),
+            );
+        }
+
+        return implode("\n", $lines);
     }
 
     private function checklistSection(): string
