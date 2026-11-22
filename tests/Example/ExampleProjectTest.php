@@ -312,17 +312,19 @@ final class ExampleProjectTest extends TestCase
         self::assertSame(Completion::RunnerVerified->value, $first->string('completion'), $run->describe());
         self::assertTrue($first->boolean('checked'), 'The finished task was not ticked off: ' . $run->describe());
 
-        // The change is in the copy the reader made, uncommitted, beside the
-        // ticked box — which is the whole of what a run leaves behind now
-        // (PROJECT.md section K, item 1).
-        $changed = Git::run($project, 'status', '--porcelain')->standardOutputLines();
-        sort($changed);
+        // The change is in the copy the reader made, committed beside the
+        // ticked box on the branch they were already on — which is the whole of
+        // what a run leaves behind (PROJECT.md section K, item 1, and the
+        // example's own `git.commit_on_success`).
+        $committed = Git::run($project, 'show', '--name-only', '--format=', 'HEAD')->standardOutputLines();
+        sort($committed);
 
         self::assertSame(
-            [' M .ralph/tasks.md', ' M src/Slugger.php', '?? tests/SluggerMaximumLengthTest.php'],
-            $changed,
+            ['.ralph/tasks.md', 'src/Slugger.php', 'tests/SluggerMaximumLengthTest.php'],
+            $committed,
             $run->describe(),
         );
+        self::assertSame([], Git::run($project, 'status', '--porcelain')->standardOutputLines(), $run->describe());
         self::assertStringContainsString('maxLength', (string) file_get_contents($project . '/src/Slugger.php'));
         self::assertStringContainsString(
             '- [x] ' . self::TASKS[0],

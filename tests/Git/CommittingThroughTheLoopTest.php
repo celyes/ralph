@@ -223,16 +223,17 @@ final class CommittingThroughTheLoopTest extends TestCase
     }
 
     /**
-     * The default, through the loop. A project that says nothing about `git`
-     * gets the behaviour it had before the setting existed.
+     * Turned off, through the loop. A project that sets the setting to false
+     * gets the behaviour this package had before it existed: the work left in
+     * the working tree, for its owner to read and commit.
      */
     #[Test]
-    public function nothing_is_committed_when_the_project_has_not_asked_for_it(): void
+    public function nothing_is_committed_when_the_project_turns_it_off(): void
     {
         $this->project
             ->withWorker(FixtureStep::success([self::EDITED => self::EDIT]))
             ->withTasks([self::FIRST])
-            ->withConfiguration();
+            ->withConfiguration(['git' => ['commit_on_success' => false]]);
 
         $before = $this->head();
         $result = $this->project->ralph(['run']);

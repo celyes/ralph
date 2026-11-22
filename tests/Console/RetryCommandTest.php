@@ -88,7 +88,7 @@ final class RetryCommandTest extends TestCase
         self::assertSame(2, $after->attempts(), 'The attempt that failed is preserved, not replaced.');
         self::assertTrue($after->generation()->isFirst());
         self::assertSame($before->generation()->number(), $after->generation()->number());
-        self::assertNotSame([], $this->project->workingTreeChanges());
+        self::assertNotSame([], $this->project->committedPaths());
     }
 
     /**

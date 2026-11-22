@@ -185,10 +185,10 @@ final class ChecklistThroughTheLoopTest extends TestCase
         );
 
         // And the one genuinely new task really was done, in the user's own
-        // checkout and on the branch they had checked out: three passes, no
-        // branch of the package's making, and nothing committed.
+        // checkout and on the branch they had checked out: three passes and no
+        // branch of the package's making.
         self::assertCount(1, $this->project->taskBranches());
-        self::assertNotSame([], $this->project->workingTreeChanges());
+        self::assertNotSame([], $this->project->committedPaths());
 
         // The ticked lines the user wrote are left as the user wrote them, and
         // the new one is ticked in the style of the line it was written on.

@@ -39,6 +39,6 @@
         "wipe_on_success": false
     },
     "git": {
-        "commit_on_success": false
+        "commit_on_success": true
     }
 }

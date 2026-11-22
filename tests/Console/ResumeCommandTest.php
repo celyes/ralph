@@ -95,7 +95,7 @@ final class ResumeCommandTest extends TestCase
         // The task was finished, in the checkout the interrupted attempt was
         // already working in.
         self::assertStringContainsString('- [x] ' . self::TASK, $this->project->checklist());
-        self::assertNotSame([], $this->project->workingTreeChanges());
+        self::assertNotSame([], $this->project->committedPaths());
 
         // The pass is the interrupted one carried on, not a second pass: its
         // attempts are cumulative and its generation is still the first.

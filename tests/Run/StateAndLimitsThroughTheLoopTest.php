@@ -446,11 +446,11 @@ final class StateAndLimitsThroughTheLoopTest extends TestCase
         self::assertSame(0, $row->carriedIterations());
 
         // And the first run's completed task was not offered to the agent
-        // again: two tasks, one pass each, and both runs' work left in the one
-        // checkout.
+        // again: two tasks, one pass each, and both runs' work landed in the
+        // one checkout.
         self::assertCount(1, $this->project->journal()->generations()->forTask($this->identify(self::FIRST)));
         self::assertCount(1, $this->project->journal()->generations()->forTask($this->identify(self::SECOND)));
-        self::assertNotSame([], $this->project->workingTreeChanges());
+        self::assertNotSame([], $this->project->committedPaths());
     }
 
     /**

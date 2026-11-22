@@ -13,8 +13,9 @@ known limitations. Each run below records all six.
 
 > **These runs predate PROJECT.md section K, item 1.** Both were made by a
 > release that gave each task its own linked worktree and committed what passed;
-> that work has since been removed, and a run now edits the project in place and
-> commits nothing ([the README's "Your checkout"](../README.md#your-checkout)).
+> the worktrees and the branches have since been removed, and a run now edits
+> the project in place and commits each finished task on the branch you are
+> already on ([the README's "Your checkout"](../README.md#your-checkout)).
 > The record is kept as it was observed rather than rewritten: the branches,
 > worktrees and commit SHAs below are that release's. What is unchanged either
 > side of the removal is everything these passes were actually evidence about —

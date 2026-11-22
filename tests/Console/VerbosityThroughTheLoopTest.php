@@ -217,11 +217,11 @@ final class VerbosityThroughTheLoopTest extends TestCase
         self::assertStringContainsString(self::SAID, $logs->standardOutput, $logs->describe());
         self::assertStringContainsString(self::CHECKED, $logs->standardOutput, $logs->describe());
 
-        // The same tick, the same evidence, the same work in the tree: the
-        // flag changed the terminal and nothing else.
+        // The same tick, the same evidence, the same work landed: the flag
+        // changed the terminal and nothing else.
         self::assertStringContainsString('- [x] ' . self::TASK, $this->project->checklist());
         self::assertSame(1, $this->project->journal()->tasks()->verified()->count());
-        self::assertNotSame([], $this->project->workingTreeChanges());
+        self::assertNotSame([], $this->project->committedPaths());
     }
 
     /**

@@ -36,8 +36,8 @@ use Celyes\RalphPhp\Tasks\GenerationSelector;
  * A task is implemented in the user's own checkout, on the branch they have
  * checked out (section K, item 1), so the workspace a pass works in is the
  * project root and needs neither making nor cleaning up. The one thing here that
- * touches Git is {@see Committer}, and only a project that asked for it with
- * `git.commit_on_success` ever has it do anything.
+ * touches Git is {@see Committer}, which commits each finished task unless a
+ * project has turned `git.commit_on_success` off.
  */
 final class Workbench
 {

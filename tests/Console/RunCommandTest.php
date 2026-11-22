@@ -88,13 +88,18 @@ final class RunCommandTest extends TestCase
         self::assertStringContainsString('completed: verified', $result->standardOutput, $result->describe());
         self::assertStringContainsString('1 of 1 tasks completed', $result->standardOutput, $result->describe());
 
-        // The checklist on disk, the working tree the agent edited, and the
-        // rows the other four commands will read.
+        // The checklist on disk, the work the agent did, and the rows the other
+        // four commands will read.
         self::assertStringContainsString('- [x] ' . self::TASK, $this->project->checklist());
         self::assertSame(
-            [' M .ralph/tasks.md', ' M src/Import.php'],
+            ['.ralph/tasks.md', 'src/Import.php'],
+            $this->project->committedPaths(),
+            'A run commits the task it finished and branches nothing.',
+        );
+        self::assertSame(
+            [],
             $this->project->workingTreeChanges(),
-            'A run commits nothing and branches nothing.',
+            'And leaves nothing behind it, the commit being the whole of the task.',
         );
 
         // Recorded as the runner's own completion, not merely as a ticked box.
@@ -148,11 +153,11 @@ final class RunCommandTest extends TestCase
             $result->describe(),
         );
 
-        // And the task still finished: box ticked, the agent's work in the
-        // working tree, row recorded as the runner's own completion.
+        // And the task still finished: box ticked, the agent's work landed, row
+        // recorded as the runner's own completion.
         self::assertStringContainsString('1 of 1 tasks completed', $result->standardOutput, $result->describe());
         self::assertStringContainsString('- [x] ' . self::TASK, $this->project->checklist());
-        self::assertNotSame([], $this->project->workingTreeChanges());
+        self::assertNotSame([], $this->project->committedPaths());
         self::assertSame(1, $this->project->journal()->tasks()->verified()->count());
 
         // The run's row holds the empty set it froze, so `ralph status` reports
@@ -262,7 +267,7 @@ final class RunCommandTest extends TestCase
         // when the reader went away.
         self::assertSame(2, $this->project->journal()->tasks()->verified()->count(), $result->describe());
         self::assertStringNotContainsString('- [ ] ', $this->project->checklist());
-        self::assertNotSame([], $this->project->workingTreeChanges());
+        self::assertNotSame([], $this->project->committedPaths());
 
         $run = $this->project->journal()->runs()->latest();
         self::assertNotNull($run);

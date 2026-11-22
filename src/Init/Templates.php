@@ -133,12 +133,13 @@ final class Templates
 
         Each task is implemented in this checkout, on whatever branch you have checked
         out, so the agent and the checks use the dependencies and the configuration you
-        already have installed. Nothing is branched and nothing is pushed, and by
-        default nothing is committed either: a task's changes are left in the working
-        tree, and reading them with `git diff` and committing them is yours to do. Set
-        `git.commit_on_success` in `{$config}` to have each task that passes committed
-        for you instead. Mention here anything a person has to do by hand before the
-        checks can pass.
+        already have installed. Nothing is branched and nothing is pushed. Each task
+        that passes its checks is committed here by default, one commit per task, named
+        after the task — so `git log` is the account of the run and `git revert` undoes
+        a task at a time. Set `git.commit_on_success` to false in `{$config}` to have a
+        task's changes left in the working tree instead, for you to read with
+        `git diff` and commit yourself. Mention here anything a person has to do by
+        hand before the checks can pass.
 
         ## Conventions
 

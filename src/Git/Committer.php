@@ -14,9 +14,9 @@ use Celyes\RalphPhp\State\GenerationRecord;
 use Celyes\RalphPhp\State\LifecycleState;
 
 /**
- * Commits what a successful task changed, when the project has asked for it.
+ * Commits what a successful task changed, unless the project turned that off.
  *
- * {@see GitSettings} is the switch; this is the commit it turns on. It is the
+ * {@see GitSettings} is the switch, on by default; this is the commit it makes. It is the
  * only thing in the package that writes to Git, and it does exactly one thing:
  * stage what is in the project directory and record it as one commit, named
  * after the task that produced it ({@see CommitMessage}).

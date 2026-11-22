@@ -563,9 +563,9 @@ final class LoopProject
      * it: one `XY path` line per path, sorted.
      *
      * The other half of the same claim. The agent edits the project in place
-     * and nothing is committed (section K, item 1), so a task that did
-     * something leaves lines here — and `ralph run` adding a commit of its own
-     * would show up as their absence.
+     * on the branch the user had checked out (section K, item 1), so what a
+     * run does is visible here or in {@see self::committedPaths()} and nowhere
+     * else — never on a branch of the package's making.
      *
      * @return list<string>
      */
@@ -576,6 +576,29 @@ final class LoopProject
         sort($lines);
 
         return $lines;
+    }
+
+    /**
+     * The paths the commit at HEAD changed, sorted.
+     *
+     * Where a finished task's work is under `git.commit_on_success`, which is
+     * the default: the commit is made once the checks have passed and the box
+     * is ticked, so the tree a task left dirty before the setting existed is
+     * clean afterwards and the work is in the history instead. A case that only
+     * needs to know the work landed asks this; one about what the setting does
+     * reads the commits themselves ({@see
+     * \Celyes\RalphPhp\Tests\Git\CommittingThroughTheLoopTest}).
+     *
+     * @return list<string>
+     */
+    public function committedPaths(): array
+    {
+        $paths = Git::run($this->root(), 'show', '--name-only', '--format=', 'HEAD')
+            ->standardOutputLines();
+
+        sort($paths);
+
+        return $paths;
     }
 
     public function remove(): void

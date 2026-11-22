@@ -14,7 +14,31 @@ version's section when it is tagged.
 
 ## Unreleased
 
-Nothing released yet.
+### Changed
+
+- `git.commit_on_success` is **on by default**. A finished task is committed on
+  the branch you already had checked out, with the task in the message, so `git
+  log` is the account of a run and `git revert` undoes a task at a time. The
+  case this package is for is the run nobody watches, and ten tasks in one
+  undifferentiated diff is not an account of one. Set it to false for the
+  previous behaviour: the work left in the working tree, for you to read with
+  `git diff` and commit yourself. Nothing else about it changed — the commit is
+  still made only after the checks have passed and the box is ticked, a commit
+  that cannot be made still costs nothing but the commit, and nothing is
+  branched or pushed either way. Git is therefore required for a default run.
+
+- Every tool call a quiet run shows is drawn in a box, the way a command
+  already was: the tool on the rim, the file, pattern or command inside it. A
+  `Read` and a `Bash` are both the agent at work on your checkout, and one
+  shape for all of them is easier to find in the scrollback than a line of
+  `⏺ Read(…)` among the agent's prose. The diff under an edit keeps its rule
+  down the left — code padded to a box's width no longer lines up.
+
+### Fixed
+
+- A box holding a non-Latin path could be wrapped a column early, or broken in
+  the middle of a character. The wrapping is measured in characters now, as the
+  padding that squares the box always was.
 
 ## 0.1.1 — 2026-11-22
 

@@ -7,23 +7,27 @@ namespace Celyes\RalphPhp\Config;
 /**
  * The `git` section: whether a task that succeeded is committed for you.
  *
- * One setting, and it is off:
+ * One setting, and it is on:
  *
  * ```json
- * {"git": {"commit_on_success": true}}
+ * {"git": {"commit_on_success": false}}
  * ```
  *
- * **What it is for.** Since PROJECT.md section K, item 1 the package does no Git
- * work at all: a task is implemented in the user's own checkout, the checks run
- * against it there, and what a finished task leaves behind is changes in the
- * working tree for its owner to read and commit. That is the right default — the
- * one outward claim this package makes is a ticked box, and a commit is a claim
- * about history — but it does not suit a run that is left alone. Ten tasks
- * worked through in one evening leave ten tasks' worth of edits in one
- * undifferentiated diff, and the question a reviewer arrives with the next
- * morning — *which of these changes belongs to which task?* — can no longer be
- * answered from the repository. Turning this on answers it in the only place
- * that survives the run: one commit per task, named after the task.
+ * **What it is for.** Under PROJECT.md section K, item 1 a task is implemented
+ * in the user's own checkout and the checks run against it there, on the branch
+ * they already had checked out. What a run does with the result is this
+ * setting's question, and the answer suits the run that is left alone: ten tasks
+ * worked through in one evening would otherwise leave ten tasks' worth of edits
+ * in one undifferentiated diff, and the question a reviewer arrives with the
+ * next morning — *which of these changes belongs to which task?* — could no
+ * longer be answered from the repository. One commit per task, named after the
+ * task, answers it in the only place that survives the run.
+ *
+ * **Turning it off** leaves every change in the working tree instead, which is
+ * what a project wants when a person reads the work before any of it is
+ * recorded: the one outward claim the package makes is then a ticked box, and
+ * `git diff` is the whole of the review surface. Either way nothing is branched
+ * and nothing is pushed.
  *
  * **What it does not change.** It is not a condition on completing a task. The
  * commit is made after the checks have passed, the pass's row is completed and
@@ -62,8 +66,8 @@ final class GitSettings
     }
 
     /**
-     * Whether every change a run makes is left in the working tree, which is
-     * the default.
+     * Whether every change a run makes is left in the working tree, which a
+     * project asks for by turning the setting off.
      *
      * The same answer as {@see self::commitsOnSuccess()} read the other way
      * round, so that a caller explaining what it did not do — a completion

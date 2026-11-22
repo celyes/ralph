@@ -147,22 +147,22 @@ final class Defaults
     /**
      * Whether a task that succeeded is committed for the user.
      *
-     * Off, so nothing is committed. The work happens in the user's own checkout
-     * (PROJECT.md section K, item 1), and what a finished task leaves behind is
-     * changes in the working tree: a commit is a claim about the project's
-     * history, and making one unasked would take the decision to keep an agent's
-     * work out of the hands of the person who has to live with it. `git diff` is
-     * the whole of the review surface precisely because nothing has been
-     * recorded yet.
+     * On, so each finished task is committed. The case this package is for is
+     * the run nobody watches: a checklist worked through overnight leaves every
+     * task's edits in one undifferentiated diff, and "which of these changes
+     * belongs to which task?" is then a question the repository cannot answer.
+     * One commit per task answers it in the only place that survives the run —
+     * made after the task's checks have passed and its box has been ticked,
+     * with the task's identifier and description in the message — so the
+     * history is the account of the run, and `git log` and `git revert` work on
+     * it a task at a time.
      *
-     * What turning it on is for is the run nobody watches. A checklist worked
-     * through overnight leaves every task's edits in one undifferentiated diff,
-     * and "which of these changes belongs to which task?" is then a question the
-     * repository cannot answer. A project that sets `git.commit_on_success` to
-     * true gets one commit per task instead, made after the task's checks have
-     * passed and its box has been ticked, with the task's identifier and
-     * description in the message — so the history is the account of the run, and
-     * `git log` and `git revert` work on it a task at a time.
+     * The work still happens in the user's own checkout, on the branch they had
+     * checked out (PROJECT.md section K, item 1): the commit is made there, and
+     * nothing is branched and nothing is pushed. A project that would rather
+     * read the work before any of it is recorded sets this to false, and then
+     * a finished task leaves its changes in the working tree and `git diff` is
+     * the whole of the review surface.
      *
      * @see \Celyes\RalphPhp\Config\GitSettings for the section this belongs to
      * @see \Celyes\RalphPhp\Git\Committer for what it turns on

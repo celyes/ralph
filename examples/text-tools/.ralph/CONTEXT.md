@@ -20,9 +20,9 @@ to verify a task. A task is not finished until it passes.
 
 Each task is implemented in this checkout, on whatever branch it has checked
 out, so `vendor/` is already installed and `composer test` runs as it does for a
-person. Nothing is committed: the change a task makes is left in the working
-tree. There is nothing else to set up — this package has no `.env`, no
-credentials and no generated code.
+person. A task that passes is committed here, on that same branch, and nothing
+is branched or pushed. There is nothing else to set up — this package has no
+`.env`, no credentials and no generated code.
 
 ## Conventions
 

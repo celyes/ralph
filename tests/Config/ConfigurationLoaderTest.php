@@ -351,13 +351,29 @@ final class ConfigurationLoaderTest extends TestCase
     }
 
     /**
-     * Nothing is committed unless a project says so: the setting a run would
-     * change a repository's history with is the one that must not default on.
+     * A finished task is committed unless a project says otherwise: a run
+     * nobody watches is the case this package is for, and ten tasks in one
+     * undifferentiated diff is not an account of one.
      */
     #[Test]
-    public function committing_is_off_in_a_project_that_says_nothing_about_git(): void
+    public function committing_is_on_in_a_project_that_says_nothing_about_git(): void
     {
         $this->project->writeConfigArray([]);
+
+        $config = (new ConfigurationLoader())->load($this->project->root());
+
+        self::assertTrue($config->git()->commitsOnSuccess());
+        self::assertFalse($config->git()->leavesChangesUncommitted());
+    }
+
+    /**
+     * And a project that says otherwise is obeyed: the work stays in the
+     * working tree, for its owner to read and commit.
+     */
+    #[Test]
+    public function committing_is_off_in_a_project_that_turns_it_off(): void
+    {
+        $this->project->writeConfigArray(['git' => ['commit_on_success' => false]]);
 
         $config = (new ConfigurationLoader())->load($this->project->root());
 
