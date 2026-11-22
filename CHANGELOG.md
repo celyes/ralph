@@ -23,6 +23,10 @@ changed with it.
 
 ### Added
 
+- New setting called `git.commit_on_success` which, when set to true, commits the changes in the work tree after a task is successful.
+
+### Added
+
 - This changelog, so what changed between two versions can be read without
   reading the Git history.
 
